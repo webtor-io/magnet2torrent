@@ -340,6 +340,7 @@ func main() {
 	app.Usage = "runs magnet2torrent server"
 	app.Version = "0.0.1"
 	app.Flags = appFlags()
+	app.Commands = []cli.Command{probeCommand(os.Stdin, os.Stdout, probeControl)}
 	app.Action = func(c *cli.Context) error {
 		// Setting Probe
 		probe := cs.NewProbe(c)
