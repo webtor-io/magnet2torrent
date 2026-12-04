@@ -79,25 +79,31 @@ func mediaType(contentType string, head []byte, name string) (typ, ext string, o
 	return typ, ext, true
 }
 
-// mediaName is the file's name: one segment, UTF-8 without control
-// characters, at most maxMediaName bytes, ending in "." + ext, which
-// links.Verify of the store asks of it.
-func mediaName(contentDisposition, urlPath, ext string) string {
+// sourceName is the name the source gives the file, the one both its type
+// and its name are read from: the filename of Content-Disposition (none when
+// that does not parse), else the last segment of urlPath. One segment of
+// UTF-8 without the characters links.Verify of the store refuses: control,
+// format (bidi overrides among them) and line or paragraph separators; no
+// spaces at the ends or dots in front. "" when nothing is left.
+func sourceName(contentDisposition, urlPath string) string {
 	_, params, _ := mime.ParseMediaType(contentDisposition)
-	name := params["filename"]
-	if name == "" {
-		name = urlPath
-	}
+	name := cmp.Or(params["filename"], path.Base(urlPath))
 	name = strings.ToValidUTF8(name, "\uFFFD")
 	name = name[strings.LastIndexAny(name, `/\`)+1:]
 	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
 	}, name)
 	name = strings.TrimLeftFunc(name, func(r rune) bool { return r == '.' || unicode.IsSpace(r) })
-	name = strings.TrimRightFunc(name, unicode.IsSpace)
+	return strings.TrimRightFunc(name, unicode.IsSpace)
+}
+
+// mediaName is the reply's name of a file sourceName named name: at most
+// maxMediaName bytes, ending in "." + ext, which links.Verify of the store
+// asks of it.
+func mediaName(name, ext string) string {
 	base := cmp.Or(name, "file")
 	// A media extension, this one or another, gives way to ext.
 	if mediaExts[extOf(base)] != "" {
@@ -197,9 +203,12 @@ func (s *server) mediaRange(ctx context.Context, u *url.URL, start, end int64) (
 
 // readMedia answers for the file first is the start of: its size,
 // validators, type, name and fp, read from two ranges at the address the
-// redirects of first led to. The name comes from src, the address pasted.
+// redirects of first led to. The name comes from first's Content-Disposition,
+// else from src, the address pasted; its extension tells the container a
+// signature leaves open.
 func (s *server) readMedia(ctx context.Context, src *url.URL, first *probeResult) *pb.ProbeReply {
-	typ, ext, ok := mediaType(first.Header.Get("Content-Type"), first.Body, path.Base(src.Path))
+	name := sourceName(first.Header.Get("Content-Disposition"), src.Path)
+	typ, ext, ok := mediaType(first.Header.Get("Content-Type"), first.Body, name)
 	if !ok {
 		return probeRefusal(probeType, first.Status)
 	}
@@ -224,7 +233,7 @@ func (s *server) readMedia(ctx context.Context, src *url.URL, first *probeResult
 	nostore, maxage := cacheControl(strings.Join(head.header.Values("Cache-Control"), ","))
 	return &pb.ProbeReply{Result: &pb.ProbeReply_Media{Media: &pb.ProbeMedia{
 		Size: head.total, Etag: head.etag, Mtime: head.mtime, Type: typ,
-		Name: mediaName(first.Header.Get("Content-Disposition"), src.Path, ext),
+		Name: mediaName(name, ext),
 		Fp:   mediaFP(head.total, head.body, tail), Nostore: nostore, Maxage: maxage,
 	}}}
 }

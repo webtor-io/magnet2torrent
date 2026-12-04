@@ -164,13 +164,18 @@ func TestMediaName(t *testing.T) {
 		{"attachment; filename=\"a\xff.mp4\"", "/get", "mp4", "a\uFFFD.mp4"},
 		{"", "/a\u0085b\x7f.mp4", "mp4", "ab.mp4"},
 		{"", "/ . .a.mp4 ", "mp4", "a.mp4"},
+		// Nor format characters, a bidi override among them, nor line or
+		// paragraph separators.
+		{"attachment; filename=\"a‮exe.mp4\"", "/get", "mp4", "aexe.mp4"},
+		{"", "/a b.mp4", "mp4", "ab.mp4"},
+		{"", "/a b.mp4", "mp4", "ab.mp4"},
 	} {
-		got := mediaName(c.cd, c.urlPath, c.ext)
+		got := mediaName(sourceName(c.cd, c.urlPath), c.ext)
 		if got != c.want || strings.ContainsAny(got, "/\\") {
 			t.Errorf("mediaName(%q, %q, %q) = %q, want %q", c.cd, c.urlPath, c.ext, got, c.want)
 		}
 	}
-	long := mediaName("", "/"+strings.Repeat("я", 300)+".mp4", "mp4")
+	long := mediaName(sourceName("", "/"+strings.Repeat("я", 300)+".mp4"), "mp4")
 	if len(long) > maxMediaName || !strings.HasSuffix(long, ".mp4") || !utf8.ValidString(long) || strings.ContainsAny(long, "/\\") {
 		t.Errorf("mediaName of 300 я: %q (%d bytes), want at most %d bytes of UTF-8 ending in .mp4", long, len(long), maxMediaName)
 	}
@@ -226,6 +231,10 @@ func fmtInt(p *int64) any {
 
 func TestProbeMedia(t *testing.T) {
 	big := pattern(200000)
+	mkv := append([]byte(ebml), pattern(200000-len(ebml))...)
+	octet := func(filename string) http.Header {
+		return hdr("Content-Type", "application/octet-stream", "ETag", `"k"`, "Content-Disposition", `attachment; filename="`+filename+`"`)
+	}
 	const (
 		fp10     = "b916db2b9de78bb96909fde0924f935dbdb23522287e773856fb6f7397bd1514"
 		fp100000 = "40f4ef14b0a95f8a6d4d5ba6669f05d191a7b5425f50dc12ff4751f61327f88c"
@@ -271,6 +280,14 @@ func TestProbeMedia(t *testing.T) {
 		}), probeMedia, three},
 		{"octet-stream", mediaHandler(append([]byte(mp4sig), pattern(200000-len(mp4sig))...), hdr("Content-Type", "application/octet-stream", "ETag", `"o"`)), "/download?id=1", false, media(func(m *pb.ProbeMedia) bool {
 			return m.Type == "video/mp4" && m.Name == "download.mp4"
+		}), probeMedia, three},
+		// One name gives the type and the name: that of Content-Disposition
+		// tells the container EBML leaves open, whatever the address says.
+		{"disposition", mediaHandler(mkv, octet("Film.mkv")), "/dl?id=5", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Type == "video/x-matroska" && m.Name == "Film.mkv"
+		}), probeMedia, three},
+		{"disposition over address", mediaHandler(mkv, octet("film.mkv")), "/a.mp4", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Type == "video/x-matroska" && m.Name == "film.mkv"
 		}), probeMedia, three},
 		{"private", mediaHandler(big, hdr("Content-Type", "video/mp4", "ETag", `"5f3a"`, "Last-Modified", lm, "Cache-Control", "private, max-age=60")), "/files/b.mp4", false, media(func(m *pb.ProbeMedia) bool {
 			return m.Nostore && m.Maxage != nil && *m.Maxage == 60
