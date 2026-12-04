@@ -273,6 +273,432 @@ func (x *VerifyReply) GetClass() string {
 	return ""
 }
 
+// Prefixed "Probe": no package here, and rest-api registers this file next to
+// torrent-store's.
+type ProbeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	Pick          string                 `protobuf:"bytes,2,opt,name=pick,proto3" json:"pick,omitempty"` // 40 hex, lower case: the torrent of a page with several
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeRequest) Reset() {
+	*x = ProbeRequest{}
+	mi := &file_proto_magnet2torrent_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeRequest) ProtoMessage() {}
+
+func (x *ProbeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_magnet2torrent_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeRequest.ProtoReflect.Descriptor instead.
+func (*ProbeRequest) Descriptor() ([]byte, []int) {
+	return file_proto_magnet2torrent_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ProbeRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ProbeRequest) GetPick() string {
+	if x != nil {
+		return x.Pick
+	}
+	return ""
+}
+
+type ProbeCandidate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`         // dn= or the .torrent's name, at most 80 characters
+	Size          int64                  `protobuf:"varint,2,opt,name=size,proto3" json:"size,omitempty"`        // xl= or the .torrent's total length, 0 when unknown
+	Infohash      string                 `protobuf:"bytes,3,opt,name=infohash,proto3" json:"infohash,omitempty"` // 40 hex, lower case
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeCandidate) Reset() {
+	*x = ProbeCandidate{}
+	mi := &file_proto_magnet2torrent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeCandidate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeCandidate) ProtoMessage() {}
+
+func (x *ProbeCandidate) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_magnet2torrent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeCandidate.ProtoReflect.Descriptor instead.
+func (*ProbeCandidate) Descriptor() ([]byte, []int) {
+	return file_proto_magnet2torrent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ProbeCandidate) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ProbeCandidate) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *ProbeCandidate) GetInfohash() string {
+	if x != nil {
+		return x.Infohash
+	}
+	return ""
+}
+
+type ProbeCandidates struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*ProbeCandidate      `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeCandidates) Reset() {
+	*x = ProbeCandidates{}
+	mi := &file_proto_magnet2torrent_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeCandidates) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeCandidates) ProtoMessage() {}
+
+func (x *ProbeCandidates) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_magnet2torrent_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeCandidates.ProtoReflect.Descriptor instead.
+func (*ProbeCandidates) Descriptor() ([]byte, []int) {
+	return file_proto_magnet2torrent_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ProbeCandidates) GetItems() []*ProbeCandidate {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+// A media file (stage 2, task 2.3); not produced yet.
+type ProbeMedia struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Size          int64                  `protobuf:"varint,1,opt,name=size,proto3" json:"size,omitempty"`
+	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	Mtime         string                 `protobuf:"bytes,3,opt,name=mtime,proto3" json:"mtime,omitempty"` // Last-Modified as sent
+	Type          string                 `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`
+	Name          string                 `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
+	Fp            string                 `protobuf:"bytes,6,opt,name=fp,proto3" json:"fp,omitempty"` // sha256 of size and both 64 KiB ends, 64 hex
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeMedia) Reset() {
+	*x = ProbeMedia{}
+	mi := &file_proto_magnet2torrent_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeMedia) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeMedia) ProtoMessage() {}
+
+func (x *ProbeMedia) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_magnet2torrent_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeMedia.ProtoReflect.Descriptor instead.
+func (*ProbeMedia) Descriptor() ([]byte, []int) {
+	return file_proto_magnet2torrent_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ProbeMedia) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *ProbeMedia) GetEtag() string {
+	if x != nil {
+		return x.Etag
+	}
+	return ""
+}
+
+func (x *ProbeMedia) GetMtime() string {
+	if x != nil {
+		return x.Mtime
+	}
+	return ""
+}
+
+func (x *ProbeMedia) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *ProbeMedia) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ProbeMedia) GetFp() string {
+	if x != nil {
+		return x.Fp
+	}
+	return ""
+}
+
+type ProbeRefusal struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// none | listing | protected | refused | timeout | local | cloud | platform | file | signed
+	Class         string `protobuf:"bytes,1,opt,name=class,proto3" json:"class,omitempty"`
+	Status        int32  `protobuf:"varint,2,opt,name=status,proto3" json:"status,omitempty"` // the source's HTTP status, 0 if it gave none
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeRefusal) Reset() {
+	*x = ProbeRefusal{}
+	mi := &file_proto_magnet2torrent_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeRefusal) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeRefusal) ProtoMessage() {}
+
+func (x *ProbeRefusal) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_magnet2torrent_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeRefusal.ProtoReflect.Descriptor instead.
+func (*ProbeRefusal) Descriptor() ([]byte, []int) {
+	return file_proto_magnet2torrent_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ProbeRefusal) GetClass() string {
+	if x != nil {
+		return x.Class
+	}
+	return ""
+}
+
+func (x *ProbeRefusal) GetStatus() int32 {
+	if x != nil {
+		return x.Status
+	}
+	return 0
+}
+
+type ProbeReply struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Result:
+	//
+	//	*ProbeReply_Torrent
+	//	*ProbeReply_Magnet
+	//	*ProbeReply_Candidates
+	//	*ProbeReply_Media
+	//	*ProbeReply_Refusal
+	Result        isProbeReply_Result `protobuf_oneof:"result"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeReply) Reset() {
+	*x = ProbeReply{}
+	mi := &file_proto_magnet2torrent_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeReply) ProtoMessage() {}
+
+func (x *ProbeReply) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_magnet2torrent_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeReply.ProtoReflect.Descriptor instead.
+func (*ProbeReply) Descriptor() ([]byte, []int) {
+	return file_proto_magnet2torrent_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ProbeReply) GetResult() isProbeReply_Result {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *ProbeReply) GetTorrent() []byte {
+	if x != nil {
+		if x, ok := x.Result.(*ProbeReply_Torrent); ok {
+			return x.Torrent
+		}
+	}
+	return nil
+}
+
+func (x *ProbeReply) GetMagnet() string {
+	if x != nil {
+		if x, ok := x.Result.(*ProbeReply_Magnet); ok {
+			return x.Magnet
+		}
+	}
+	return ""
+}
+
+func (x *ProbeReply) GetCandidates() *ProbeCandidates {
+	if x != nil {
+		if x, ok := x.Result.(*ProbeReply_Candidates); ok {
+			return x.Candidates
+		}
+	}
+	return nil
+}
+
+func (x *ProbeReply) GetMedia() *ProbeMedia {
+	if x != nil {
+		if x, ok := x.Result.(*ProbeReply_Media); ok {
+			return x.Media
+		}
+	}
+	return nil
+}
+
+func (x *ProbeReply) GetRefusal() *ProbeRefusal {
+	if x != nil {
+		if x, ok := x.Result.(*ProbeReply_Refusal); ok {
+			return x.Refusal
+		}
+	}
+	return nil
+}
+
+type isProbeReply_Result interface {
+	isProbeReply_Result()
+}
+
+type ProbeReply_Torrent struct {
+	Torrent []byte `protobuf:"bytes,1,opt,name=torrent,proto3,oneof"`
+}
+
+type ProbeReply_Magnet struct {
+	Magnet string `protobuf:"bytes,2,opt,name=magnet,proto3,oneof"`
+}
+
+type ProbeReply_Candidates struct {
+	Candidates *ProbeCandidates `protobuf:"bytes,3,opt,name=candidates,proto3,oneof"`
+}
+
+type ProbeReply_Media struct {
+	Media *ProbeMedia `protobuf:"bytes,4,opt,name=media,proto3,oneof"`
+}
+
+type ProbeReply_Refusal struct {
+	Refusal *ProbeRefusal `protobuf:"bytes,5,opt,name=refusal,proto3,oneof"`
+}
+
+func (*ProbeReply_Torrent) isProbeReply_Result() {}
+
+func (*ProbeReply_Magnet) isProbeReply_Result() {}
+
+func (*ProbeReply_Candidates) isProbeReply_Result() {}
+
+func (*ProbeReply_Media) isProbeReply_Result() {}
+
+func (*ProbeReply_Refusal) isProbeReply_Result() {}
+
 var File_proto_magnet2torrent_proto protoreflect.FileDescriptor
 
 const file_proto_magnet2torrent_proto_rawDesc = "" +
@@ -291,10 +717,41 @@ const file_proto_magnet2torrent_proto_rawDesc = "" +
 	"\btrackers\x18\x02 \x03(\v2\v.VerifyTierR\btrackers\"=\n" +
 	"\vVerifyReply\x12\x18\n" +
 	"\aoutcome\x18\x01 \x01(\tR\aoutcome\x12\x14\n" +
-	"\x05class\x18\x02 \x01(\tR\x05class2|\n" +
+	"\x05class\x18\x02 \x01(\tR\x05class\"4\n" +
+	"\fProbeRequest\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
+	"\x04pick\x18\x02 \x01(\tR\x04pick\"T\n" +
+	"\x0eProbeCandidate\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04size\x18\x02 \x01(\x03R\x04size\x12\x1a\n" +
+	"\binfohash\x18\x03 \x01(\tR\binfohash\"8\n" +
+	"\x0fProbeCandidates\x12%\n" +
+	"\x05items\x18\x01 \x03(\v2\x0f.ProbeCandidateR\x05items\"\x82\x01\n" +
+	"\n" +
+	"ProbeMedia\x12\x12\n" +
+	"\x04size\x18\x01 \x01(\x03R\x04size\x12\x12\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\x12\x14\n" +
+	"\x05mtime\x18\x03 \x01(\tR\x05mtime\x12\x12\n" +
+	"\x04type\x18\x04 \x01(\tR\x04type\x12\x12\n" +
+	"\x04name\x18\x05 \x01(\tR\x04name\x12\x0e\n" +
+	"\x02fp\x18\x06 \x01(\tR\x02fp\"<\n" +
+	"\fProbeRefusal\x12\x14\n" +
+	"\x05class\x18\x01 \x01(\tR\x05class\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\x05R\x06status\"\xd0\x01\n" +
+	"\n" +
+	"ProbeReply\x12\x1a\n" +
+	"\atorrent\x18\x01 \x01(\fH\x00R\atorrent\x12\x18\n" +
+	"\x06magnet\x18\x02 \x01(\tH\x00R\x06magnet\x122\n" +
+	"\n" +
+	"candidates\x18\x03 \x01(\v2\x10.ProbeCandidatesH\x00R\n" +
+	"candidates\x12#\n" +
+	"\x05media\x18\x04 \x01(\v2\v.ProbeMediaH\x00R\x05media\x12)\n" +
+	"\arefusal\x18\x05 \x01(\v2\r.ProbeRefusalH\x00R\arefusalB\b\n" +
+	"\x06result2\xa3\x01\n" +
 	"\x0eMagnet2Torrent\x12@\n" +
 	"\x0eMagnet2Torrent\x12\x16.Magnet2TorrentRequest\x1a\x14.Magnet2TorrentReply\"\x00\x12(\n" +
-	"\x06Verify\x12\x0e.VerifyRequest\x1a\f.VerifyReply\"\x00B\x04Z\x02./b\x06proto3"
+	"\x06Verify\x12\x0e.VerifyRequest\x1a\f.VerifyReply\"\x00\x12%\n" +
+	"\x05Probe\x12\r.ProbeRequest\x1a\v.ProbeReply\"\x00B\x04Z\x02./b\x06proto3"
 
 var (
 	file_proto_magnet2torrent_proto_rawDescOnce sync.Once
@@ -308,25 +765,37 @@ func file_proto_magnet2torrent_proto_rawDescGZIP() []byte {
 	return file_proto_magnet2torrent_proto_rawDescData
 }
 
-var file_proto_magnet2torrent_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_proto_magnet2torrent_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_proto_magnet2torrent_proto_goTypes = []any{
 	(*Magnet2TorrentRequest)(nil), // 0: Magnet2TorrentRequest
 	(*Magnet2TorrentReply)(nil),   // 1: Magnet2TorrentReply
 	(*VerifyTier)(nil),            // 2: VerifyTier
 	(*VerifyRequest)(nil),         // 3: VerifyRequest
 	(*VerifyReply)(nil),           // 4: VerifyReply
+	(*ProbeRequest)(nil),          // 5: ProbeRequest
+	(*ProbeCandidate)(nil),        // 6: ProbeCandidate
+	(*ProbeCandidates)(nil),       // 7: ProbeCandidates
+	(*ProbeMedia)(nil),            // 8: ProbeMedia
+	(*ProbeRefusal)(nil),          // 9: ProbeRefusal
+	(*ProbeReply)(nil),            // 10: ProbeReply
 }
 var file_proto_magnet2torrent_proto_depIdxs = []int32{
-	2, // 0: VerifyRequest.trackers:type_name -> VerifyTier
-	0, // 1: Magnet2Torrent.Magnet2Torrent:input_type -> Magnet2TorrentRequest
-	3, // 2: Magnet2Torrent.Verify:input_type -> VerifyRequest
-	1, // 3: Magnet2Torrent.Magnet2Torrent:output_type -> Magnet2TorrentReply
-	4, // 4: Magnet2Torrent.Verify:output_type -> VerifyReply
-	3, // [3:5] is the sub-list for method output_type
-	1, // [1:3] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	2,  // 0: VerifyRequest.trackers:type_name -> VerifyTier
+	6,  // 1: ProbeCandidates.items:type_name -> ProbeCandidate
+	7,  // 2: ProbeReply.candidates:type_name -> ProbeCandidates
+	8,  // 3: ProbeReply.media:type_name -> ProbeMedia
+	9,  // 4: ProbeReply.refusal:type_name -> ProbeRefusal
+	0,  // 5: Magnet2Torrent.Magnet2Torrent:input_type -> Magnet2TorrentRequest
+	3,  // 6: Magnet2Torrent.Verify:input_type -> VerifyRequest
+	5,  // 7: Magnet2Torrent.Probe:input_type -> ProbeRequest
+	1,  // 8: Magnet2Torrent.Magnet2Torrent:output_type -> Magnet2TorrentReply
+	4,  // 9: Magnet2Torrent.Verify:output_type -> VerifyReply
+	10, // 10: Magnet2Torrent.Probe:output_type -> ProbeReply
+	8,  // [8:11] is the sub-list for method output_type
+	5,  // [5:8] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_proto_magnet2torrent_proto_init() }
@@ -334,13 +803,20 @@ func file_proto_magnet2torrent_proto_init() {
 	if File_proto_magnet2torrent_proto != nil {
 		return
 	}
+	file_proto_magnet2torrent_proto_msgTypes[10].OneofWrappers = []any{
+		(*ProbeReply_Torrent)(nil),
+		(*ProbeReply_Magnet)(nil),
+		(*ProbeReply_Candidates)(nil),
+		(*ProbeReply_Media)(nil),
+		(*ProbeReply_Refusal)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_magnet2torrent_proto_rawDesc), len(file_proto_magnet2torrent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

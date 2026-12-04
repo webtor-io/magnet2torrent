@@ -262,9 +262,9 @@ func TestAllowLocalNetworksFromFlags(t *testing.T) {
 		var s *server
 		app := cli.NewApp()
 		app.Flags = appFlags()
-		app.Action = func(c *cli.Context) error {
-			s = serverFromFlags(c)
-			return nil
+		app.Action = func(c *cli.Context) (err error) {
+			s, err = serverFromFlags(c)
+			return err
 		}
 		if err := app.Run(append([]string{"magnet2torrent"}, args...)); err != nil {
 			t.Fatal(err)

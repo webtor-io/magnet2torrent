@@ -21,6 +21,7 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	Magnet2Torrent_Magnet2Torrent_FullMethodName = "/Magnet2Torrent/Magnet2Torrent"
 	Magnet2Torrent_Verify_FullMethodName         = "/Magnet2Torrent/Verify"
+	Magnet2Torrent_Probe_FullMethodName          = "/Magnet2Torrent/Probe"
 )
 
 // Magnet2TorrentClient is the client API for Magnet2Torrent service.
@@ -33,6 +34,12 @@ type Magnet2TorrentClient interface {
 	Magnet2Torrent(ctx context.Context, in *Magnet2TorrentRequest, opts ...grpc.CallOption) (*Magnet2TorrentReply, error)
 	// Checks that a tracker accepts the key in its URL for a known info-hash.
 	Verify(ctx context.Context, in *VerifyRequest, opts ...grpc.CallOption) (*VerifyReply, error)
+	// Reads a web address a user pasted: a page that names a torrent, or a
+	// .torrent. What the source said is in the reply, never a gRPC error; the
+	// only errors are RESOURCE_EXHAUSTED with ErrorInfo{domain: "magnet2torrent",
+	// reason: "probe_busy"} past the pod's slots, CANCELLED, INVALID_ARGUMENT
+	// (not an http(s) URL, a pick that is not 40 hex) and INTERNAL.
+	Probe(ctx context.Context, in *ProbeRequest, opts ...grpc.CallOption) (*ProbeReply, error)
 }
 
 type magnet2TorrentClient struct {
@@ -63,6 +70,16 @@ func (c *magnet2TorrentClient) Verify(ctx context.Context, in *VerifyRequest, op
 	return out, nil
 }
 
+func (c *magnet2TorrentClient) Probe(ctx context.Context, in *ProbeRequest, opts ...grpc.CallOption) (*ProbeReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProbeReply)
+	err := c.cc.Invoke(ctx, Magnet2Torrent_Probe_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // Magnet2TorrentServer is the server API for Magnet2Torrent service.
 // All implementations must embed UnimplementedMagnet2TorrentServer
 // for forward compatibility.
@@ -73,6 +90,12 @@ type Magnet2TorrentServer interface {
 	Magnet2Torrent(context.Context, *Magnet2TorrentRequest) (*Magnet2TorrentReply, error)
 	// Checks that a tracker accepts the key in its URL for a known info-hash.
 	Verify(context.Context, *VerifyRequest) (*VerifyReply, error)
+	// Reads a web address a user pasted: a page that names a torrent, or a
+	// .torrent. What the source said is in the reply, never a gRPC error; the
+	// only errors are RESOURCE_EXHAUSTED with ErrorInfo{domain: "magnet2torrent",
+	// reason: "probe_busy"} past the pod's slots, CANCELLED, INVALID_ARGUMENT
+	// (not an http(s) URL, a pick that is not 40 hex) and INTERNAL.
+	Probe(context.Context, *ProbeRequest) (*ProbeReply, error)
 	mustEmbedUnimplementedMagnet2TorrentServer()
 }
 
@@ -88,6 +111,9 @@ func (UnimplementedMagnet2TorrentServer) Magnet2Torrent(context.Context, *Magnet
 }
 func (UnimplementedMagnet2TorrentServer) Verify(context.Context, *VerifyRequest) (*VerifyReply, error) {
 	return nil, status.Error(codes.Unimplemented, "method Verify not implemented")
+}
+func (UnimplementedMagnet2TorrentServer) Probe(context.Context, *ProbeRequest) (*ProbeReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method Probe not implemented")
 }
 func (UnimplementedMagnet2TorrentServer) mustEmbedUnimplementedMagnet2TorrentServer() {}
 func (UnimplementedMagnet2TorrentServer) testEmbeddedByValue()                        {}
@@ -146,6 +172,24 @@ func _Magnet2Torrent_Verify_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Magnet2Torrent_Probe_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProbeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(Magnet2TorrentServer).Probe(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Magnet2Torrent_Probe_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(Magnet2TorrentServer).Probe(ctx, req.(*ProbeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Magnet2Torrent_ServiceDesc is the grpc.ServiceDesc for Magnet2Torrent service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -160,6 +204,10 @@ var Magnet2Torrent_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Verify",
 			Handler:    _Magnet2Torrent_Verify_Handler,
+		},
+		{
+			MethodName: "Probe",
+			Handler:    _Magnet2Torrent_Probe_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

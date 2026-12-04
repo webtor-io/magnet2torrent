@@ -9,6 +9,12 @@ service Magnet2Torrent {
   rpc Magnet2Torrent (Magnet2TorrentRequest) returns (Magnet2TorrentReply) {}
   // Checks that a tracker accepts the key in its URL for a known info-hash.
   rpc Verify (VerifyRequest) returns (VerifyReply) {}
+  // Reads a web address a user pasted: a page that names a torrent, or a
+  // .torrent. What the source said is in the reply, never a gRPC error; the
+  // only errors are RESOURCE_EXHAUSTED with ErrorInfo{domain: "magnet2torrent",
+  // reason: "probe_busy"} past the pod's slots, CANCELLED, INVALID_ARGUMENT
+  // (not an http(s) URL, a pick that is not 40 hex) and INTERNAL.
+  rpc Probe (ProbeRequest) returns (ProbeReply) {}
 }
 
 // The request message containing the magnet url
@@ -40,4 +46,47 @@ message VerifyReply {
   string outcome = 1;
   // Set only when refused: key | account | unregistered | client | other
   string class = 2;
+}
+
+// Prefixed "Probe": no package here, and rest-api registers this file next to
+// torrent-store's.
+message ProbeRequest {
+  string url = 1;
+  string pick = 2; // 40 hex, lower case: the torrent of a page with several
+}
+
+message ProbeCandidate {
+  string name = 1;     // dn= or the .torrent's name, at most 80 characters
+  int64 size = 2;      // xl= or the .torrent's total length, 0 when unknown
+  string infohash = 3; // 40 hex, lower case
+}
+
+message ProbeCandidates {
+  repeated ProbeCandidate items = 1;
+}
+
+// A media file (stage 2, task 2.3); not produced yet.
+message ProbeMedia {
+  int64 size = 1;
+  string etag = 2;
+  string mtime = 3; // Last-Modified as sent
+  string type = 4;
+  string name = 5;
+  string fp = 6;    // sha256 of size and both 64 KiB ends, 64 hex
+}
+
+message ProbeRefusal {
+  // none | listing | protected | refused | timeout | local | cloud | platform | file | signed
+  string class = 1;
+  int32 status = 2; // the source's HTTP status, 0 if it gave none
+}
+
+message ProbeReply {
+  oneof result {
+    bytes torrent = 1;
+    string magnet = 2;
+    ProbeCandidates candidates = 3;
+    ProbeMedia media = 4;
+    ProbeRefusal refusal = 5;
+  }
 }

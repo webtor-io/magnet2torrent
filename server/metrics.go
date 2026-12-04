@@ -92,10 +92,30 @@ var (
 		Name: "m2t_local_network_refusals_total",
 		Help: "Tracker and metainfo source connections, and UDP tracker sends, refused because the address is on a local network (ALLOW_LOCAL_NETWORKS).",
 	})
+
+	// No label of the address or its host: what the source gave and what
+	// came of it is all a call leaves behind.
+	probeTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "m2t_probe_total",
+		Help: "Probe calls, by what the source gave (kind: page, torrent, file, none = no 2xx response with a body) and the outcome: torrent, magnet, candidates or media in the reply, a refusal class (none, listing, protected, refused, timeout, local, cloud, platform, file, signed), busy = all of the pod's slots were taken, canceled = the caller left, error = an unusable address or pick, or a fault.",
+	}, []string{"kind", "outcome"})
+
+	probeSeconds = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Name:    "m2t_probe_seconds",
+		Help:    "Wall time of a Probe call; calls refused as busy are not observed.",
+		Buckets: []float64{0.25, 0.5, 1, 2, 5, 10, 15, 30, 45, 60},
+	})
+
+	probeInFlight = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "m2t_probe_in_flight",
+		Help: "Probe calls currently running.",
+	})
 )
 
+const probeBusy = "busy"
+
 func init() {
-	prometheus.MustRegister(grpcMetrics, resolveTotal, resolveSeconds, resolveInFlight, verifyTotal, localNetworkRefusals)
+	prometheus.MustRegister(grpcMetrics, resolveTotal, resolveSeconds, resolveInFlight, verifyTotal, localNetworkRefusals, probeTotal, probeSeconds, probeInFlight)
 	// The label set is closed, so every series can exist from the start:
 	// a dashboard then shows 0 rather than "no data", and rate() over a
 	// counter that appears mid-window does not miss its first increment.
@@ -108,6 +128,31 @@ func init() {
 	}
 	for _, c := range []string{classKey, classAccount, classUnregistered, classClient, classOther} {
 		verifyTotal.WithLabelValues(verifyRefused, c)
+	}
+	// 4 kinds x 17 outcomes: what the reply holds, the refusal classes, and
+	// the calls without a reply.
+	for _, k := range []string{probePage, probeTorrent, probeFile, probeNone} {
+		for _, o := range []string{
+			probeTorrent, probeMagnet, probeCandidates, probeMedia,
+			probeNone, probeListing, probeProtected, probeRefused, probeTimeout, probeLocal, probeCloud, probePlatform, probeFile, probeSigned,
+			probeBusy, outcomeCanceled, outcomeError,
+		} {
+			probeTotal.WithLabelValues(k, o)
+		}
+	}
+}
+
+// startProbe accounts one Probe call in flight and returns the function that
+// finishes it.
+func startProbe() func(kind, outcome string) {
+	probeInFlight.Inc()
+	start := time.Now()
+	return func(kind, outcome string) {
+		probeInFlight.Dec()
+		probeTotal.WithLabelValues(kind, outcome).Inc()
+		if outcome != probeBusy {
+			probeSeconds.Observe(time.Since(start).Seconds())
+		}
 	}
 }
 

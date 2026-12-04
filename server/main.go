@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"os/signal"
 	"slices"
@@ -54,6 +55,11 @@ type server struct {
 	// time for the next; verifyStopTimeout bounds the stopped sent after an
 	// accepted one.
 	verifyTimeout, verifyURLTimeout, verifyStopTimeout time.Duration
+	// Probe has its own HTTP client, its own slots, taken without waiting
+	// (magnets and Verify do not take them), and its own deadline.
+	probe        *probeClient
+	probeSlots   chan struct{}
+	probeTimeout time.Duration
 }
 
 // maxWait bounds a single resolution regardless of the caller's deadline.
@@ -103,6 +109,9 @@ func newServer(defaultTrackers []string) *server {
 		verifyTimeout:     15 * time.Second,
 		verifyURLTimeout:  5 * time.Second,
 		verifyStopTimeout: 5 * time.Second,
+		probe:             newProbeClient(probeControl, probeUA),
+		probeSlots:        make(chan struct{}, defaultProbeSlots),
+		probeTimeout:      defaultProbeTimeout,
 	}
 }
 
@@ -322,13 +331,59 @@ func appFlags() []cli.Flag {
 			Usage:  "lets trackers and metainfo sources (xs=, as=) be contacted on local network addresses: loopback, private, link-local, CGNAT, multicast, unspecified, reserved and the rest the README lists (for a tracker on the local network); refused by default, as a torrent or a magnet picks the address",
 			EnvVar: allowLocalNetworksEnv,
 		},
+		cli.IntFlag{
+			Name:   "probe-slots",
+			Usage:  "Probe calls a pod runs at once; one more is refused at once with RESOURCE_EXHAUSTED (probe_busy)",
+			Value:  defaultProbeSlots,
+			EnvVar: "PROBE_SLOTS",
+		},
+		cli.DurationFlag{
+			Name:   "probe-timeout",
+			Usage:  "deadline of a Probe call, past which it answers timeout; rest-api waits 50s, keep it below",
+			Value:  defaultProbeTimeout,
+			EnvVar: "PROBE_TIMEOUT",
+		},
+		cli.StringFlag{
+			Name:   "probe-hosts-file",
+			Usage:  "file of \"cloud <host>\" and \"platform <host>\" lines: Probe answers that class for the host and its subdomains, before DNS (# starts a comment)",
+			EnvVar: "PROBE_HOSTS_FILE",
+		},
 	})))
 }
 
-func serverFromFlags(c *cli.Context) *server {
+// serverFromFlags fails on a hosts file it cannot read: the service must not
+// start without the list it was given.
+func serverFromFlags(c *cli.Context) (*server, error) {
 	s := newServer(parseTrackers(c.String("default-trackers")))
 	s.allowLocalNetworks = c.Bool(allowLocalNetworksFlag)
-	return s
+	if c.Int("probe-slots") < 1 || c.Duration("probe-timeout") <= 0 {
+		return nil, errors.New("PROBE_SLOTS must be at least 1 and PROBE_TIMEOUT above 0")
+	}
+	s.probeSlots = make(chan struct{}, c.Int("probe-slots"))
+	s.probeTimeout = c.Duration("probe-timeout")
+	path := c.String("probe-hosts-file")
+	if path == "" {
+		log.Info("probe hosts: off, PROBE_HOSTS_FILE is not set")
+		return s, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open PROBE_HOSTS_FILE: %w", err)
+	}
+	defer f.Close()
+	hosts, err := parseProbeHosts(f)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read PROBE_HOSTS_FILE: %w", err)
+	}
+	n := map[string]int{}
+	for _, class := range hosts {
+		n[class]++
+	}
+	if len(hosts) > 0 {
+		s.probe.check = func(u *url.URL) string { return hosts.class(u.Hostname()) }
+	}
+	log.Infof("probe hosts: %d cloud, %d platform", n[probeCloud], n[probePlatform])
+	return s, nil
 }
 
 func main() {
@@ -375,15 +430,18 @@ func main() {
 			}()
 		}
 
+		// Setting server (per-request torrent clients)
+		srv, err := serverFromFlags(c)
+		if err != nil {
+			return err
+		}
 		addr := fmt.Sprintf("%s:%d", c.String("host"), c.Int("port"))
 		l, err := net.Listen("tcp", addr)
-		defer l.Close()
 		if err != nil {
 			log.WithError(err).Error("failed to start listening tcp connections")
 			return err
 		}
-		// Setting server (per-request torrent clients)
-		srv := serverFromFlags(c)
+		defer l.Close()
 
 		grpcError := make(chan error, 1)
 		go func() {
