@@ -208,6 +208,14 @@ func TestProbeGet(t *testing.T) {
 		}
 	})
 
+	// The site's broken redirect, not our way out closed: refused, not timeout.
+	t.Run("no host in Location", func(t *testing.T) {
+		a, _ := countingServer(t, redirectTo("http:///x"))
+		if _, class, _ := get(t, newProbeClient(allowPorts(a), probeUA), a.URL+path); class != probeRefused {
+			t.Fatalf("class %q, want %q", class, probeRefused)
+		}
+	})
+
 	// http.Client fails on a Location that does not parse, quoting it.
 	t.Run("unparseable Location", func(t *testing.T) {
 		a, _ := countingServer(t, redirectTo("http://example.org/secret-path%zz"))

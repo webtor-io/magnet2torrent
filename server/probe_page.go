@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
@@ -61,7 +62,7 @@ func parsePage(body []byte, base *url.URL) (hashes []pageHash, torrents []*url.U
 			if err != nil || m.InfoHash.IsZero() {
 				continue
 			}
-			ph := pageHash{InfoHash: m.InfoHash.HexString(), Name: truncRunes(m.DisplayName, maxCandidateName), Magnet: raw}
+			ph := pageHash{InfoHash: m.InfoHash.HexString(), Name: truncRunes(m.DisplayName, maxCandidateName), Magnet: cleanMagnet(raw)}
 			if xl := m.Params["xl"]; len(xl) > 0 {
 				ph.Size, _ = strconv.ParseInt(xl[0], 10, 64)
 			}
@@ -107,7 +108,11 @@ func parsePage(body []byte, base *url.URL) (hashes []pageHash, torrents []*url.U
 		}
 	}
 	for _, m := range labelRe.FindAllStringSubmatchIndex(text.String(), -1) {
-		events = append(events, pageEvent{m[2], pageHash{InfoHash: strings.ToLower(text.String()[m[2]:m[3]])}})
+		ih := strings.ToLower(text.String()[m[2]:m[3]])
+		if strings.Trim(ih, "0") == "" { // a placeholder, as a zero magnet
+			continue
+		}
+		events = append(events, pageEvent{m[2], pageHash{InfoHash: ih}})
 	}
 	sort.SliceStable(events, func(i, j int) bool { return events[i].pos < events[j].pos })
 	idx := map[string]int{}
@@ -123,11 +128,30 @@ func parsePage(body []byte, base *url.URL) (hashes []pageHash, torrents []*url.U
 	return hashes, append(ownL, otherL...)
 }
 
+// truncRunes also makes s UTF-8: a dn= or a .torrent name in a legacy code
+// page is not, and a proto string must be, or the reply does not marshal.
 func truncRunes(s string, n int) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
 	return string([]rune(s)[:n])
+}
+
+// cleanMagnet is a magnet the reply can carry and rest-api reads: the scheme
+// in lower case, a byte past ASCII as %XX (the reply's string must be UTF-8).
+func cleanMagnet(raw string) string {
+	_, rest, _ := strings.Cut(raw, ":")
+	var b strings.Builder
+	b.WriteString("magnet:")
+	for _, c := range []byte(rest) {
+		if c < utf8.RuneSelf {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
 }
 
 // isBencode: a dictionary opens with the length of its first key.

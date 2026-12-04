@@ -76,9 +76,15 @@ func TestParsePage(t *testing.T) {
 				t.Fatalf("got %v", got)
 			}
 		}},
-		{"zero hash", mag(strings.Repeat("0", 40)), func(t *testing.T, hs []pageHash, _ []*url.URL) {
-			if len(hs) != 0 {
-				t.Fatalf("got %+v", hs)
+		// Placeholders next to a real magnet: one distribution, not a choice.
+		{"zero hash", mag(strings.Repeat("0", 40)) + `<td>Info Hash:</td><td>` + strings.Repeat("0", 40) + `</td>` + mag(ih1), func(t *testing.T, hs []pageHash, _ []*url.URL) {
+			if got := hashesOf(hs); len(got) != 1 || got[0] != ih1 {
+				t.Fatalf("got %v", got)
+			}
+		}},
+		{"upper-case scheme", `<a href="MAGNET:?xt=urn:btih:` + ih1 + `">`, func(t *testing.T, hs []pageHash, _ []*url.URL) {
+			if want := "magnet:?xt=urn:btih:" + ih1; len(hs) != 1 || hs[0].Magnet != want {
+				t.Fatalf("got %+v, want magnet %q", hs, want)
 			}
 		}},
 		{"page order", mag(ih2) + mag(ih1) + mag(ih2), func(t *testing.T, hs []pageHash, _ []*url.URL) {

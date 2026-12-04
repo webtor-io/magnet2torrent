@@ -17,13 +17,28 @@ VERSION:
    0.0.1
 
 COMMANDS:
-     help, h  Shows a list of commands or help for one command
+   probe    prints what a page answers to the Probe client, a JSON line per address (addresses from the arguments or, one per line, from stdin)
+   help, h  Shows a list of commands or help for one command
 
 GLOBAL OPTIONS:
-   --host value, -H value  listening host [$LISTEN_HOST]
-   --port value, -P value  listening port (default: 50051) [$LISTEN_PORT]
-   --help, -h              show help
-   --version, -v           print the version
+   --host value, -H value    listening host [$LISTEN_HOST]
+   --port value, -P value    listening port (default: 50051) [$LISTEN_PORT]
+   --default-trackers value  trackers announced for every magnet on top of its own (comma- or whitespace-separated) [$DEFAULT_TRACKERS]
+   --allow-local-networks    lets trackers and metainfo sources (xs=, as=) be contacted on local network addresses: loopback, private, link-local, CGNAT, multicast, unspecified, reserved and the rest the README lists (for a tracker on the local network); refused by default, as a torrent or a magnet picks the address [$ALLOW_LOCAL_NETWORKS]
+   --probe-slots value       Probe calls a pod runs at once; one more is refused at once with RESOURCE_EXHAUSTED (probe_busy) (default: 32) [$PROBE_SLOTS]
+   --probe-timeout value     deadline of a Probe call, past which it answers timeout; rest-api waits 50s, keep it below (default: 45s) [$PROBE_TIMEOUT]
+   --probe-hosts-file value  file of "cloud <host>" and "platform <host>" lines: Probe answers that class for the host and its subdomains, before DNS (# starts a comment) [$PROBE_HOSTS_FILE]
+   --probe-host value        probe listening host [$PROBE_HOST]
+   --probe-port value        probe listening port (default: 8081) [$PROBE_PORT]
+   --use-probe               enable probe [$USE_PROBE]
+   --pprof-host value        pprof listening host [$PPROF_HOST]
+   --pprof-port value        pprof listening port (default: 8082) [$PPROF_PORT]
+   --use-pprof               enable pprof [$USE_PPROF]
+   --prom-host value         prometheus metrics listening host [$PROM_HOST]
+   --prom-port value         prometheus metrics listening port (default: 8083) [$PROM_PORT]
+   --use-prom                use prometheus metrics [$USE_PROM]
+   --help, -h                show help
+   --version, -v             print the version
 ```
 
 ## Local network addresses
@@ -63,6 +78,17 @@ In magnet2torrent it covers the trackers of a magnet (`tr=`),
 `DEFAULT_TRACKERS`, the trackers `Verify` is given and the metainfo sources a
 magnet names (`xs=`, `as=`): HTTP on connect, UDP on every send. The counter
 is `m2t_local_network_refusals_total`. Peer connections are not covered.
+
+`Probe` (a web address a user pasted to rest-api) does not read this
+variable: its own client connects to public addresses on ports 80 and 443
+only, whatever `ALLOW_LOCAL_NETWORKS` says. A page on your own network is
+refused with class `local` (rest-api answers `link_local`); paste its magnet
+or upload its `.torrent` instead. `PROBE_SLOTS` (32) is how many calls a pod
+runs at once, `PROBE_TIMEOUT` (45s) the deadline of one, and
+`PROBE_HOSTS_FILE` an optional list of `cloud <host>` and `platform <host>`
+lines refused before DNS. `server probe <address>...` prints what the Probe
+client sees for each address, a JSON line each with its host but not the
+rest of the address.
 
 ## Private magnets and Verify
 

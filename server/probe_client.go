@@ -100,8 +100,9 @@ type probeResult struct {
 // the first probeHeadLen bytes and says how many bytes of body to keep.
 func (c *probeClient) get(ctx context.Context, u *url.URL, header http.Header, limit func(h http.Header, head []byte) int64) (res *probeResult, class string, err error) {
 	for redirects := 0; ; redirects++ {
-		if u.Scheme != "http" && u.Scheme != "https" {
-			return nil, probeRefused, errors.New("not an http or https address")
+		// A Location of http:///x has no host: the site's fault, not a timeout.
+		if u.Scheme != "http" && u.Scheme != "https" || u.Hostname() == "" {
+			return nil, probeRefused, errors.New("not an http or https address with a host")
 		}
 		if u.User != nil {
 			return nil, probeSigned, errors.New("credentials in the address")
@@ -128,7 +129,7 @@ func (c *probeClient) get(ctx context.Context, u *url.URL, header http.Header, l
 			return nil, probeRefused, errBadLocation
 		}
 		if next.Scheme == "magnet" {
-			return &probeResult{Final: u, Magnet: loc, Redirects: redirects + 1}, "", nil
+			return &probeResult{Final: u, Magnet: cleanMagnet(loc), Redirects: redirects + 1}, "", nil
 		}
 		u = next
 	}

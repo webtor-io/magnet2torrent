@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,8 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"errors"
-	"fmt"
 	"github.com/urfave/cli"
 )
 

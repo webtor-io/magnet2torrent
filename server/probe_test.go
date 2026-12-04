@@ -270,31 +270,86 @@ func TestProbePageTorrentLinks(t *testing.T) {
 	})
 }
 
-// The bodies of one call share probeTorrentLimit: two .torrent of 3 MiB fit,
-// the third is cut and skipped.
+// The bodies of one call share probeTorrentLimit, the page's included: two
+// .torrent of 3 MiB fit and the third is cut and skipped; after a page of
+// 2 MiB, two of 2.5 MiB fit, where without the page all three would.
 func TestProbePageTorrentLinksBudget(t *testing.T) {
-	var torrents atomic.Int64
-	mux := http.NewServeMux()
-	for _, name := range []string{"a", "b", "c"} {
-		b, _ := torrentFile(t, name, 3<<20, 1)
-		mux.HandleFunc("/dl/"+name+".torrent", func(w http.ResponseWriter, r *http.Request) {
-			torrents.Add(1)
-			serveTorrent(b)(w, r)
+	for _, c := range []struct {
+		name        string
+		pad, pieces int
+	}{
+		{"three of 3 MiB", 0, 3 << 20},
+		{"page of 2 MiB, three of 2.5 MiB", probePageLimit, 5 << 19},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var torrents atomic.Int64
+			mux := http.NewServeMux()
+			for _, name := range []string{"a", "b", "c"} {
+				b, _ := torrentFile(t, name, c.pieces, 1)
+				mux.HandleFunc("/dl/"+name+".torrent", func(w http.ResponseWriter, r *http.Request) {
+					torrents.Add(1)
+					serveTorrent(b)(w, r)
+				})
+			}
+			mux.Handle("/t/1", serveHTML(linkA("/dl/a.torrent")+linkA("/dl/b.torrent")+linkA("/dl/c.torrent")+"<!--"+strings.Repeat("x", c.pad)+"-->"))
+			src, _ := countingServer(t, mux.ServeHTTP)
+			var got []*pb.ProbeCandidate
+			if n := counted(t, "page", "candidates", func() {
+				got = probeCall(t, probeServer(src), src.URL+"/t/1", "").GetCandidates().GetItems()
+			}); n != 1 {
+				t.Errorf("m2t_probe_total{page, candidates} +%v, want +1", n)
+			}
+			if n := torrents.Load(); n != 3 {
+				t.Errorf("%d .torrent requests, want 3", n)
+			}
+			if len(got) != 2 || got[0].Name != "a" || got[1].Name != "b" {
+				t.Fatalf("candidates %v, want a and b", got)
+			}
 		})
 	}
-	mux.Handle("/t/1", serveHTML(linkA("/dl/a.torrent")+linkA("/dl/b.torrent")+linkA("/dl/c.torrent")))
+}
+
+// A page in a legacy code page: a dn= or a .torrent name that is not UTF-8,
+// bytes past ASCII in a magnet. The reply still goes through the codec,
+// where a proto string that is not UTF-8 fails it with INTERNAL.
+func TestProbeNotUTF8(t *testing.T) {
+	ih1, ih2 := strings.Repeat("ab", 20), strings.Repeat("cd", 20)
+	const dn = "%D4%E8%EB%FC%EC" // a word in cp1251
+	ta, _ := torrentFile(t, "\xd4\xe8\xeb\xfc\xec", 20, 7)
+	tb, _ := torrentFile(t, "\xc0", 20, 5)
+	mux := http.NewServeMux()
+	mux.Handle("/dn", serveHTML(magnetA(ih1, "&amp;dn="+dn)+magnetA(ih2, "&amp;dn="+dn)))
+	mux.Handle("/torrents", serveHTML(linkA("/a.torrent")+linkA("/b.torrent")))
+	mux.Handle("/a.torrent", serveTorrent(ta))
+	mux.Handle("/b.torrent", serveTorrent(tb))
+	mux.Handle("/href", serveHTML(magnetA(ih1, "&amp;dn=\xd4\xe8")))
+	mux.Handle("/location", redirectTo("MAGNET:?xt=urn:btih:"+ih1+"&dn=\xd4\xe8"))
 	src, _ := countingServer(t, mux.ServeHTTP)
-	var got []*pb.ProbeCandidate
-	if n := counted(t, "page", "candidates", func() {
-		got = probeCall(t, probeServer(src), src.URL+"/t/1", "").GetCandidates().GetItems()
-	}); n != 1 {
-		t.Errorf("m2t_probe_total{page, candidates} +%v, want +1", n)
+	client, _ := probeOverGRPC(t, probeServer(src))
+	call := func(t *testing.T, path string) *pb.ProbeReply {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		rep, err := client.Probe(ctx, &pb.ProbeRequest{Url: src.URL + path})
+		if err != nil {
+			t.Fatalf("Probe: %v", err)
+		}
+		return rep
 	}
-	if n := torrents.Load(); n != 3 {
-		t.Errorf("%d .torrent requests, want 3", n)
+	for _, path := range []string{"/dn", "/torrents"} {
+		t.Run(path, func(t *testing.T) {
+			items := call(t, path).GetCandidates().GetItems()
+			if len(items) != 2 || items[0].Name != "\uFFFD" || items[1].Name != "\uFFFD" {
+				t.Fatalf("candidates %v, want two named U+FFFD", items)
+			}
+		})
 	}
-	if len(got) != 2 || got[0].Name != "a" || got[1].Name != "b" {
-		t.Fatalf("candidates %v, want a and b", got)
+	for _, path := range []string{"/href", "/location"} {
+		t.Run(path, func(t *testing.T) {
+			if got, want := call(t, path).GetMagnet(), "magnet:?xt=urn:btih:"+ih1+"&dn=%D4%E8"; got != want {
+				t.Fatalf("magnet %q, want %q", got, want)
+			}
+		})
 	}
 }
 
@@ -469,6 +524,29 @@ func TestProbeCallerGaveUp(t *testing.T) {
 	}
 }
 
+// probeOverGRPC serves s on bufconn, so that a reply goes through the codec
+// as in the pod. stop waits for the logging interceptor's lines.
+func probeOverGRPC(t *testing.T, s *server) (client pb.Magnet2TorrentClient, stop func()) {
+	t.Helper()
+	lis := bufconn.Listen(1 << 20)
+	g := newGRPCServer(s)
+	go func() { _ = g.Serve(lis) }()
+	conn, err := grpc.NewClient("passthrough:///bufconn",
+		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		g.Stop()
+		t.Fatal(err)
+	}
+	stop = func() {
+		_ = conn.Close()
+		g.GracefulStop()
+	}
+	t.Cleanup(stop)
+	return pb.NewMagnet2TorrentClient(conn), stop
+}
+
 // The address is the user's: no part of it reaches a log line, the logging
 // interceptor's included, whatever the outcome.
 func TestProbeNotLogged(t *testing.T) {
@@ -509,19 +587,7 @@ func TestProbeNotLogged(t *testing.T) {
 
 	hook := logtest.NewGlobal()
 	defer hook.Reset()
-	lis := bufconn.Listen(1 << 20)
-	g := newGRPCServer(s)
-	go func() { _ = g.Serve(lis) }()
-	defer g.Stop()
-	conn, err := grpc.NewClient("passthrough:///bufconn",
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	client := pb.NewMagnet2TorrentClient(conn)
+	client, stop := probeOverGRPC(t, s)
 	for _, src := range srvs {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		for _, in := range []*pb.ProbeRequest{{Url: src.URL + path}, {Url: src.URL + path, Pick: "XYZ"}, {Url: "ftp" + strings.TrimPrefix(src.URL, "http") + path}} {
@@ -535,8 +601,7 @@ func TestProbeNotLogged(t *testing.T) {
 		_, _ = s.Probe(gone, &pb.ProbeRequest{Url: src.URL + path})
 	}
 	// The interceptor logs after the reply is sent; GracefulStop waits for it.
-	conn.Close()
-	g.GracefulStop()
+	stop()
 
 	finished := 0
 	for _, e := range hook.AllEntries() {
