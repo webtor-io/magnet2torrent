@@ -687,7 +687,12 @@ func TestProbe33rdBusyWhileMagnetResolves(t *testing.T) {
 		wg.Add(1)
 		go func() { defer wg.Done(); _, _ = s.Probe(context.Background(), &pb.ProbeRequest{Url: src.URL + "/p"}) }()
 	}
-	waitFor(t, func() bool { return gaugeValue(t, "m2t_probe_in_flight")-flight0 == 32 })
+	// The gauge goes up before a call takes its slot, so it does not say the
+	// slots are full; the semaphore itself does.
+	waitFor(t, func() bool { return len(s.probeSlots) == 32 })
+	if got := gaugeValue(t, "m2t_probe_in_flight") - flight0; got != 32 {
+		t.Fatalf("in flight %v, want 32", got)
+	}
 
 	_, err := s.Probe(context.Background(), &pb.ProbeRequest{Url: src.URL + "/p"})
 	if status.Code(err) != codes.ResourceExhausted || !hasErrorInfo(err, "magnet2torrent", "probe_busy") {
