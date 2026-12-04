@@ -90,6 +90,16 @@ lines refused before DNS. `server probe <address>...` prints what the Probe
 client sees for each address, a JSON line each with its host but not the
 rest of the address.
 
+A file (neither a page nor a `.torrent`) is refused with class `file`,
+unless the request sets `media` (rest-api sets it for a caller in
+`LINK_MEDIA_DOORS`). Then `Probe` reads the file's first and last 64 KiB
+with two `Range` requests (one when the file is 64 KiB or less) to the
+address the redirects led to. Both must answer `206` with the total length
+in `Content-Range` and the same strong `ETag` or `Last-Modified`, else the
+reply is `norange`; a file that is not video or audio of the table answers
+`type`. The type and the name's extension in the reply come from the table
+in `server/probe_media.go`.
+
 ## Private magnets and Verify
 
 A private torrent (BEP 27, `private=1` in its info) may be announced only to

@@ -39,6 +39,8 @@ type Magnet2TorrentClient interface {
 	// only errors are RESOURCE_EXHAUSTED with ErrorInfo{domain: "magnet2torrent",
 	// reason: "probe_busy"} past the pod's slots, CANCELLED, INVALID_ARGUMENT
 	// (not an http(s) URL, a pick that is not 40 hex) and INTERNAL.
+	// A file is refusal "file", unless the request asks for media: then
+	// two 64 KiB ranges answer media, norange or type.
 	Probe(ctx context.Context, in *ProbeRequest, opts ...grpc.CallOption) (*ProbeReply, error)
 }
 
@@ -95,6 +97,8 @@ type Magnet2TorrentServer interface {
 	// only errors are RESOURCE_EXHAUSTED with ErrorInfo{domain: "magnet2torrent",
 	// reason: "probe_busy"} past the pod's slots, CANCELLED, INVALID_ARGUMENT
 	// (not an http(s) URL, a pick that is not 40 hex) and INTERNAL.
+	// A file is refusal "file", unless the request asks for media: then
+	// two 64 KiB ranges answer media, norange or type.
 	Probe(context.Context, *ProbeRequest) (*ProbeReply, error)
 	mustEmbedUnimplementedMagnet2TorrentServer()
 }

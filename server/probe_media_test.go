@@ -1,0 +1,409 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	pb "github.com/webtor-io/magnet2torrent/proto"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	mp4sig = "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
+	ebml   = "\x1A\x45\xDF\xA3\x01\x00\x00\x00"
+	lm     = "Tue, 03 Nov 2026 10:00:00 GMT"
+)
+
+// pattern is n bytes i % 251: the data of the fp vectors.
+func pattern(n int) []byte {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = byte(i % 251)
+	}
+	return b
+}
+
+// hdr is a header of name, value pairs.
+func hdr(kv ...string) http.Header {
+	h := http.Header{}
+	for i := 0; i < len(kv); i += 2 {
+		h.Set(kv[i], kv[i+1])
+	}
+	return h
+}
+
+// mediaHandler serves data through http.ServeContent under h; Last-Modified
+// becomes its modtime.
+func mediaHandler(data []byte, h http.Header) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var mod time.Time
+		for k, v := range h {
+			if k == "Last-Modified" {
+				mod, _ = http.ParseTime(v[0])
+				continue
+			}
+			w.Header()[k] = v
+		}
+		http.ServeContent(w, r, "", mod, bytes.NewReader(data))
+	}
+}
+
+// rangeSource serves h and records the Range header of every request.
+func rangeSource(t *testing.T, h http.HandlerFunc) (*httptest.Server, func() []string) {
+	var (
+		mu     sync.Mutex
+		ranges []string
+	)
+	src, _ := countingServer(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		ranges = append(ranges, r.Header.Get("Range"))
+		mu.Unlock()
+		h(w, r)
+	})
+	return src, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(ranges)
+	}
+}
+
+// mediaSource serves data through http.ServeContent under h (Last-Modified
+// becomes its modtime) and records the Range header of every request.
+func mediaSource(t *testing.T, data []byte, h http.Header) (*httptest.Server, func() []string) {
+	return rangeSource(t, mediaHandler(data, h))
+}
+
+func mediaCall(t *testing.T, s *server, raw string) *pb.ProbeReply {
+	t.Helper()
+	rep, err := s.Probe(context.Background(), &pb.ProbeRequest{Url: raw, Media: true})
+	if err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	return rep
+}
+
+// TestKeysVector is the twin of torrent-store links' TestKeysVector and of
+// link-seeder's: m2t keeps its own copy of the fp layout, not the store's
+// module (url-import plan §3.1), so the same three vectors pin one formula
+// on every side, or every first read of a link is 404 changed.
+func TestKeysVector(t *testing.T) {
+	p := pattern(200000)
+	for _, c := range []struct {
+		size, tailFrom int
+		want           string
+	}{
+		{10, 10, "b916db2b9de78bb96909fde0924f935dbdb23522287e773856fb6f7397bd1514"},
+		{100000, 65536, "40f4ef14b0a95f8a6d4d5ba6669f05d191a7b5425f50dc12ff4751f61327f88c"},
+		{200000, 200000 - 65536, "ac8f496d20e77406f96afb3a55d6e3905b5fbde0dc6b5e86ee887407d42ac579"},
+	} {
+		d := p[:c.size]
+		if got := mediaFP(int64(c.size), d[:min(65536, c.size)], d[c.tailFrom:]); got != c.want {
+			t.Errorf("mediaFP(%d) = %s, want %s", c.size, got, c.want)
+		}
+	}
+}
+
+func TestMediaType(t *testing.T) {
+	for _, c := range []struct {
+		contentType, head, name string
+		typ, ext                string
+	}{
+		{"video/mp4", "", "a.mp4", "video/mp4", "mp4"},
+		{`Video/MP4; codecs="avc1"`, "", "a", "video/mp4", "mp4"},
+		{"video/x-matroska", "", "a.mp4", "video/x-matroska", "mkv"},
+		{"audio/x-flac", "", "a", "audio/flac", "flac"},
+		{"video/avi", "", "a", "video/x-msvideo", "avi"},
+		{"application/octet-stream", mp4sig, "download", "video/mp4", "mp4"},
+		{"application/octet-stream", ebml, "film.mkv", "video/x-matroska", "mkv"},
+		{"application/octet-stream", ebml, "FILM.MKV", "video/x-matroska", "mkv"},
+		{"application/octet-stream", ebml, "clip", "video/webm", "webm"},
+		{"", "ID3\x03\x00", "song", "audio/mpeg", "mp3"},
+		{"binary/octet-stream", "OggS\x00\x02", "x", "audio/ogg", "ogg"},
+		// The signature is not media: the name's extension alone does not make it.
+		{"application/octet-stream", "PK\x03\x04", "a.mp4", "", ""},
+		{"application/zip", "PK\x03\x04", "a.zip", "", ""},
+		{"video/ogg", "", "a.ogv", "", ""}, // not in the table
+		{"image/png", "", "a.png", "", ""},
+	} {
+		typ, ext, ok := mediaType(c.contentType, []byte(c.head), c.name)
+		if typ != c.typ || ext != c.ext || ok != (c.typ != "") {
+			t.Errorf("mediaType(%q, %q, %q) = %q, %q, %v; want %q, %q", c.contentType, c.head, c.name, typ, ext, ok, c.typ, c.ext)
+		}
+	}
+}
+
+func TestMediaName(t *testing.T) {
+	for _, c := range []struct {
+		cd, urlPath, ext, want string
+	}{
+		{"", "/a/b.mp4", "mp4", "b.mp4"},
+		{"", "/download", "mp4", "download.mp4"},
+		{"", "/a.mp4", "mkv", "a.mkv"},
+		{"", "/movie.2020", "mp4", "movie.2020.mp4"},
+		{`attachment; filename="Some Film.mp4"`, "/get", "mp4", "Some Film.mp4"},
+		{`attachment; filename="x.mp4"; filename*=UTF-8''%D1%84%D0%B8%D0%BB%D1%8C%D0%BC.mp4`, "/get", "mp4", "фильм.mp4"},
+		{`attachment; filename="../../etc/a.mp4"`, "/get", "mp4", "a.mp4"},
+		{`attachment; filename="..\\b.mp4"`, "/get", "mp4", "b.mp4"},
+		// Two filenames do not parse: the name comes from the address.
+		{`attachment; filename="a.mp4"; filename="b.mp4"`, "/c.mp4", "mp4", "c.mp4"},
+		{"", "/", "mp3", "file.mp3"},
+		{"", "/..", "mp4", "file.mp4"},
+		{"", "/a\nb.mp4", "mp4", "ab.mp4"},
+		// What links.Verify of the store takes: the extension as the type
+		// has it, UTF-8, no control characters.
+		{"", "/FILM.MP4", "mp4", "FILM.mp4"},
+		{"attachment; filename=\"a\xff.mp4\"", "/get", "mp4", "a\uFFFD.mp4"},
+		{"", "/a\u0085b\x7f.mp4", "mp4", "ab.mp4"},
+		{"", "/ . .a.mp4 ", "mp4", "a.mp4"},
+	} {
+		got := mediaName(c.cd, c.urlPath, c.ext)
+		if got != c.want || strings.ContainsAny(got, "/\\") {
+			t.Errorf("mediaName(%q, %q, %q) = %q, want %q", c.cd, c.urlPath, c.ext, got, c.want)
+		}
+	}
+	long := mediaName("", "/"+strings.Repeat("я", 300)+".mp4", "mp4")
+	if len(long) > maxMediaName || !strings.HasSuffix(long, ".mp4") || !utf8.ValidString(long) || strings.ContainsAny(long, "/\\") {
+		t.Errorf("mediaName of 300 я: %q (%d bytes), want at most %d bytes of UTF-8 ending in .mp4", long, len(long), maxMediaName)
+	}
+}
+
+func TestParseContentRange(t *testing.T) {
+	for _, c := range []struct {
+		v                 string
+		start, end, total int64
+	}{
+		{"bytes 0-65535/734003200", 0, 65535, 734003200},
+		{"bytes 0-9/10", 0, 9, 10},
+	} {
+		if start, end, total, ok := parseContentRange(c.v); !ok || start != c.start || end != c.end || total != c.total {
+			t.Errorf("parseContentRange(%q) = %d, %d, %d, %v", c.v, start, end, total, ok)
+		}
+	}
+	for _, v := range []string{"bytes 0-65535/*", "bytes */1000", "bytes 5-3/10", "bytes 0-10/10", "items 0-1/2", ""} {
+		if _, _, _, ok := parseContentRange(v); ok {
+			t.Errorf("parseContentRange(%q) ok, want not", v)
+		}
+	}
+}
+
+func TestCacheControl(t *testing.T) {
+	for _, c := range []struct {
+		v       string
+		nostore bool
+		maxage  *int64
+	}{
+		{"", false, nil},
+		{"no-store", true, nil},
+		{"No-Store", true, nil},
+		{"private, max-age=600", true, proto.Int64(600)},
+		{"public, max-age=600", false, proto.Int64(600)},
+		{"max-age=600, s-maxage=60", false, proto.Int64(60)},
+		{"max-age=0", false, proto.Int64(0)},
+		{"max-age=abc", false, nil},
+	} {
+		nostore, maxage := cacheControl(c.v)
+		if nostore != c.nostore || (maxage == nil) != (c.maxage == nil) || maxage != nil && *maxage != *c.maxage {
+			t.Errorf("cacheControl(%q) = %v, %v; want %v, %v", c.v, nostore, fmtInt(maxage), c.nostore, fmtInt(c.maxage))
+		}
+	}
+}
+
+func fmtInt(p *int64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+func TestProbeMedia(t *testing.T) {
+	big := pattern(200000)
+	const (
+		fp10     = "b916db2b9de78bb96909fde0924f935dbdb23522287e773856fb6f7397bd1514"
+		fp100000 = "40f4ef14b0a95f8a6d4d5ba6669f05d191a7b5425f50dc12ff4751f61327f88c"
+		fp200000 = "ac8f496d20e77406f96afb3a55d6e3905b5fbde0dc6b5e86ee887407d42ac579"
+	)
+	three := []string{"", "bytes=0-65535", "bytes=134464-199999"}
+	two := three[:2]
+	mp4 := hdr("Content-Type", "video/mp4", "ETag", `"5f3a"`, "Last-Modified", lm, "Cache-Control", "max-age=600")
+	media := func(f func(m *pb.ProbeMedia) bool) func(*pb.ProbeReply) bool {
+		return func(rep *pb.ProbeReply) bool { return rep.GetMedia() != nil && f(rep.GetMedia()) }
+	}
+	refusal := func(class string, status int32) func(*pb.ProbeReply) bool {
+		return func(rep *pb.ProbeReply) bool {
+			return rep.GetRefusal().GetClass() == class && (status == 0 || rep.GetRefusal().GetStatus() == status)
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		h       http.HandlerFunc
+		path    string
+		off     bool // a call without media
+		want    func(*pb.ProbeReply) bool
+		outcome string
+		ranges  []string
+	}{
+		{"mp4", mediaHandler(big, mp4), "/files/b.mp4", false, func(rep *pb.ProbeReply) bool {
+			return proto.Equal(rep.GetMedia(), &pb.ProbeMedia{
+				Size: 200000, Etag: `"5f3a"`, Mtime: lm, Type: "video/mp4", Name: "b.mp4", Fp: fp200000, Nostore: false, Maxage: proto.Int64(600),
+			})
+		}, probeMedia, three},
+		{"small", mediaHandler(pattern(10), hdr("Content-Type", "audio/mpeg", "ETag", `"s"`)), "/a/song", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Size == 10 && m.Name == "song.mp3" && m.Fp == fp10 && m.Maxage == nil
+		}), probeMedia, two},
+		{"between", mediaHandler(pattern(100000), hdr("Content-Type", "video/x-matroska", "Last-Modified", lm)), "/a.mp4", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Name == "a.mkv" && m.Etag == "" && m.Mtime == lm && m.Fp == fp100000
+		}), probeMedia, []string{"", "bytes=0-65535", "bytes=65536-99999"}},
+		{"weak etag, last-modified", mediaHandler(big, hdr("Content-Type", "video/mp4", "ETag", `W/"w"`, "Last-Modified", lm)), "/b.mp4", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Etag == "" && m.Mtime == lm
+		}), probeMedia, three},
+		// A proto string is UTF-8: an ETag that is not is no validator either.
+		{"etag not utf-8", mediaHandler(big, hdr("Content-Type", "video/mp4", "ETag", "\"\xff\"", "Last-Modified", lm)), "/b.mp4", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Etag == "" && m.Mtime == lm
+		}), probeMedia, three},
+		{"octet-stream", mediaHandler(append([]byte(mp4sig), pattern(200000-len(mp4sig))...), hdr("Content-Type", "application/octet-stream", "ETag", `"o"`)), "/download?id=1", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Type == "video/mp4" && m.Name == "download.mp4"
+		}), probeMedia, three},
+		{"private", mediaHandler(big, hdr("Content-Type", "video/mp4", "ETag", `"5f3a"`, "Last-Modified", lm, "Cache-Control", "private, max-age=60")), "/files/b.mp4", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Nostore && m.Maxage != nil && *m.Maxage == 60
+		}), probeMedia, three},
+		{"no validator", mediaHandler(big, hdr("Content-Type", "video/mp4", "ETag", `W/"w"`)), "/b.mp4", false, refusal(probeNoRange, 0), probeNoRange, two},
+		{"no range", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "video/mp4")
+			w.Header().Set("ETag", `"n"`)
+			_, _ = w.Write(big)
+		}, "/b.mp4", false, refusal(probeNoRange, 200), probeNoRange, two},
+		// A 200 is no range, whatever else it says.
+		{"200 with content-range", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "audio/mpeg")
+			w.Header().Set("ETag", `"c"`)
+			w.Header().Set("Content-Range", "bytes 0-9/10")
+			_, _ = w.Write(pattern(10))
+		}, "/song", false, refusal(probeNoRange, 200), probeNoRange, two},
+		{"unknown total", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "video/mp4")
+			w.Header().Set("ETag", `"u"`)
+			if r.Header.Get("Range") == "" {
+				_, _ = w.Write(big)
+				return
+			}
+			w.Header().Set("Content-Range", "bytes 0-65535/*")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(big[:65536])
+		}, "/b.mp4", false, refusal(probeNoRange, 0), probeNoRange, two},
+		{"changed", func(w http.ResponseWriter, r *http.Request) {
+			etag := `"b"`
+			if r.Header.Get("Range") == "bytes=0-65535" {
+				etag = `"a"`
+			}
+			mediaHandler(big, hdr("Content-Type", "video/mp4", "ETag", etag))(w, r)
+		}, "/b.mp4", false, refusal(probeNoRange, 0), probeNoRange, three},
+		{"short body", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "video/mp4")
+			w.Header().Set("ETag", `"s"`)
+			if r.Header.Get("Range") == "" {
+				_, _ = w.Write(big)
+				return
+			}
+			w.Header().Set("Content-Range", "bytes 0-65535/200000")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(big[:1000])
+		}, "/b.mp4", false, refusal(probeNoRange, 0), probeNoRange, two},
+		// Less than asked, of the right length: the head would be 1000 bytes.
+		{"short range", func(w http.ResponseWriter, r *http.Request) {
+			h := hdr("Content-Type", "video/mp4", "ETag", `"r"`)
+			if r.Header.Get("Range") != "bytes=0-65535" {
+				mediaHandler(big, h)(w, r)
+				return
+			}
+			maps.Copy(w.Header(), h)
+			w.Header().Set("Content-Range", "bytes 0-999/200000")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(big[:1000])
+		}, "/b.mp4", false, refusal(probeNoRange, 0), probeNoRange, two},
+		// The tail from a later start, to the end: it would miss 1000 bytes.
+		{"late tail", func(w http.ResponseWriter, r *http.Request) {
+			h := hdr("Content-Type", "video/mp4", "ETag", `"t"`)
+			if r.Header.Get("Range") != "bytes=134464-199999" {
+				mediaHandler(big, h)(w, r)
+				return
+			}
+			maps.Copy(w.Header(), h)
+			w.Header().Set("Content-Range", "bytes 135464-199999/200000")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(big[135464:])
+		}, "/b.mp4", false, refusal(probeNoRange, 0), probeNoRange, three},
+		// More body than the range: Probe keeps 64 KiB + 1 and does not take
+		// the first 64 KiB of it for the head.
+		{"long body", func(w http.ResponseWriter, r *http.Request) {
+			h := hdr("Content-Type", "video/mp4", "ETag", `"l"`)
+			if r.Header.Get("Range") != "bytes=0-65535" {
+				mediaHandler(big, h)(w, r)
+				return
+			}
+			maps.Copy(w.Header(), h)
+			w.Header().Set("Content-Range", "bytes 0-65535/200000")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(big[:70000])
+		}, "/b.mp4", false, refusal(probeNoRange, 0), probeNoRange, two},
+		{"range refused", func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Range") != "" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Content-Type", "video/mp4")
+			_, _ = w.Write(big)
+		}, "/b.mp4", false, refusal(probeRefused, 403), probeRefused, two},
+		{"zip", mediaHandler(append([]byte("PK\x03\x04"), big...), hdr("Content-Type", "application/zip", "ETag", `"z"`)), "/a.zip", false, refusal(probeType, 200), probeType, []string{""}},
+		{"media off", mediaHandler(big, mp4), "/files/b.mp4", true, refusal(probeFile, 200), probeFile, []string{""}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src, ranges := rangeSource(t, c.h)
+			s := probeServer(src)
+			var rep *pb.ProbeReply
+			if n := counted(t, "file", c.outcome, func() {
+				if c.off {
+					rep = probeCall(t, s, src.URL+c.path, "")
+				} else {
+					rep = mediaCall(t, s, src.URL+c.path)
+				}
+			}); n != 1 {
+				t.Errorf("m2t_probe_total{file, %s} +%v, want +1", c.outcome, n)
+			}
+			if !c.want(rep) {
+				t.Errorf("reply %v", rep)
+			}
+			if got := ranges(); !slices.Equal(got, c.ranges) {
+				t.Errorf("Range by request %q, want %q", got, c.ranges)
+			}
+		})
+	}
+}
+
+// A source that ignores Range and streams the whole file answers norange
+// at once: Probe keeps 64 KiB + 1 of each response and hangs up.
+func TestProbeMediaIgnoresRange(t *testing.T) {
+	src, _ := countingServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("ETag", `"e"`)
+		chunk := make([]byte, 32<<10)
+		for {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	})
+	start := time.Now()
+	rep := mediaCall(t, probeServer(src), src.URL+"/b.mp4")
+	if rep.GetRefusal().GetClass() != probeNoRange || time.Since(start) > 2*time.Second {
+		t.Fatalf("reply %v after %v, want norange under 2s", rep, time.Since(start))
+	}
+}

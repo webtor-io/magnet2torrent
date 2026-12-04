@@ -278,7 +278,8 @@ func (x *VerifyReply) GetClass() string {
 type ProbeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
-	Pick          string                 `protobuf:"bytes,2,opt,name=pick,proto3" json:"pick,omitempty"` // 40 hex, lower case: the torrent of a page with several
+	Pick          string                 `protobuf:"bytes,2,opt,name=pick,proto3" json:"pick,omitempty"`    // 40 hex, lower case: the torrent of a page with several
+	Media         bool                   `protobuf:"varint,3,opt,name=media,proto3" json:"media,omitempty"` // the caller takes media files (LINK_MEDIA_DOORS in rest-api)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -325,6 +326,13 @@ func (x *ProbeRequest) GetPick() string {
 		return x.Pick
 	}
 	return ""
+}
+
+func (x *ProbeRequest) GetMedia() bool {
+	if x != nil {
+		return x.Media
+	}
+	return false
 }
 
 type ProbeCandidate struct {
@@ -431,15 +439,17 @@ func (x *ProbeCandidates) GetItems() []*ProbeCandidate {
 	return nil
 }
 
-// A media file (stage 2, task 2.3); not produced yet.
+// A media file (stage 2): what rest-api writes into the link's descriptor.
 type ProbeMedia struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Size          int64                  `protobuf:"varint,1,opt,name=size,proto3" json:"size,omitempty"`
-	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
-	Mtime         string                 `protobuf:"bytes,3,opt,name=mtime,proto3" json:"mtime,omitempty"` // Last-Modified as sent
-	Type          string                 `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`
-	Name          string                 `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
-	Fp            string                 `protobuf:"bytes,6,opt,name=fp,proto3" json:"fp,omitempty"` // sha256 of size and both 64 KiB ends, 64 hex
+	Size          int64                  `protobuf:"varint,1,opt,name=size,proto3" json:"size,omitempty"`           // the total of Content-Range
+	Etag          string                 `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`            // a strong ETag as sent, quotes included; "" when weak or absent
+	Mtime         string                 `protobuf:"bytes,3,opt,name=mtime,proto3" json:"mtime,omitempty"`          // Last-Modified as sent
+	Type          string                 `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`            // the canonical type of the media table
+	Name          string                 `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`            // one segment, at most 255 bytes, its extension by type
+	Fp            string                 `protobuf:"bytes,6,opt,name=fp,proto3" json:"fp,omitempty"`                // sha256("wlfp1" | uint64 BE size | first 64 KiB | last 64 KiB), 64 hex
+	Nostore       bool                   `protobuf:"varint,7,opt,name=nostore,proto3" json:"nostore,omitempty"`     // Cache-Control: no-store or private
+	Maxage        *int64                 `protobuf:"varint,8,opt,name=maxage,proto3,oneof" json:"maxage,omitempty"` // s-maxage, else max-age, seconds; unset without either
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -516,9 +526,23 @@ func (x *ProbeMedia) GetFp() string {
 	return ""
 }
 
+func (x *ProbeMedia) GetNostore() bool {
+	if x != nil {
+		return x.Nostore
+	}
+	return false
+}
+
+func (x *ProbeMedia) GetMaxage() int64 {
+	if x != nil && x.Maxage != nil {
+		return *x.Maxage
+	}
+	return 0
+}
+
 type ProbeRefusal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// none | listing | protected | refused | timeout | local | cloud | platform | file | signed
+	// none | listing | protected | refused | timeout | local | cloud | platform | file | signed | norange | type
 	Class         string `protobuf:"bytes,1,opt,name=class,proto3" json:"class,omitempty"`
 	Status        int32  `protobuf:"varint,2,opt,name=status,proto3" json:"status,omitempty"` // the source's HTTP status, 0 if it gave none
 	unknownFields protoimpl.UnknownFields
@@ -717,16 +741,17 @@ const file_proto_magnet2torrent_proto_rawDesc = "" +
 	"\btrackers\x18\x02 \x03(\v2\v.VerifyTierR\btrackers\"=\n" +
 	"\vVerifyReply\x12\x18\n" +
 	"\aoutcome\x18\x01 \x01(\tR\aoutcome\x12\x14\n" +
-	"\x05class\x18\x02 \x01(\tR\x05class\"4\n" +
+	"\x05class\x18\x02 \x01(\tR\x05class\"J\n" +
 	"\fProbeRequest\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
-	"\x04pick\x18\x02 \x01(\tR\x04pick\"T\n" +
+	"\x04pick\x18\x02 \x01(\tR\x04pick\x12\x14\n" +
+	"\x05media\x18\x03 \x01(\bR\x05media\"T\n" +
 	"\x0eProbeCandidate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\x03R\x04size\x12\x1a\n" +
 	"\binfohash\x18\x03 \x01(\tR\binfohash\"8\n" +
 	"\x0fProbeCandidates\x12%\n" +
-	"\x05items\x18\x01 \x03(\v2\x0f.ProbeCandidateR\x05items\"\x82\x01\n" +
+	"\x05items\x18\x01 \x03(\v2\x0f.ProbeCandidateR\x05items\"\xc4\x01\n" +
 	"\n" +
 	"ProbeMedia\x12\x12\n" +
 	"\x04size\x18\x01 \x01(\x03R\x04size\x12\x12\n" +
@@ -734,7 +759,10 @@ const file_proto_magnet2torrent_proto_rawDesc = "" +
 	"\x05mtime\x18\x03 \x01(\tR\x05mtime\x12\x12\n" +
 	"\x04type\x18\x04 \x01(\tR\x04type\x12\x12\n" +
 	"\x04name\x18\x05 \x01(\tR\x04name\x12\x0e\n" +
-	"\x02fp\x18\x06 \x01(\tR\x02fp\"<\n" +
+	"\x02fp\x18\x06 \x01(\tR\x02fp\x12\x18\n" +
+	"\anostore\x18\a \x01(\bR\anostore\x12\x1b\n" +
+	"\x06maxage\x18\b \x01(\x03H\x00R\x06maxage\x88\x01\x01B\t\n" +
+	"\a_maxage\"<\n" +
 	"\fProbeRefusal\x12\x14\n" +
 	"\x05class\x18\x01 \x01(\tR\x05class\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\x05R\x06status\"\xd0\x01\n" +
@@ -803,6 +831,7 @@ func file_proto_magnet2torrent_proto_init() {
 	if File_proto_magnet2torrent_proto != nil {
 		return
 	}
+	file_proto_magnet2torrent_proto_msgTypes[8].OneofWrappers = []any{}
 	file_proto_magnet2torrent_proto_msgTypes[10].OneofWrappers = []any{
 		(*ProbeReply_Torrent)(nil),
 		(*ProbeReply_Magnet)(nil),

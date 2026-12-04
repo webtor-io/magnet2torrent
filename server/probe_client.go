@@ -41,6 +41,8 @@ const (
 	probePlatform  = "platform"
 	probeFile      = "file"
 	probeSigned    = "signed"
+	probeNoRange   = "norange" // a media file not read as ranges of a known total with a strong ETag or Last-Modified
+	probeType      = "type"    // a file asked as media that is not in the media table
 )
 
 var errProbeAddress = errors.New("address refused: not a public address on port 80 or 443")

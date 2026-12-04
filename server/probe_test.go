@@ -573,6 +573,7 @@ func TestProbeNotLogged(t *testing.T) {
 			w.Header().Set("Content-Type", "video/mp4")
 			_, _ = w.Write(make([]byte, 1024))
 		},
+		mediaHandler(pattern(200000), hdr("Content-Type", "video/mp4", "ETag", `"e"`)),
 		redirectTo("magnet:?xt=urn:btih:" + ih),
 		redirectTo("http://192.168.0.1/secret-path?key=abc"),
 		silent,
@@ -590,7 +591,7 @@ func TestProbeNotLogged(t *testing.T) {
 	client, stop := probeOverGRPC(t, s)
 	for _, src := range srvs {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		for _, in := range []*pb.ProbeRequest{{Url: src.URL + path}, {Url: src.URL + path, Pick: "XYZ"}, {Url: "ftp" + strings.TrimPrefix(src.URL, "http") + path}} {
+		for _, in := range []*pb.ProbeRequest{{Url: src.URL + path}, {Url: src.URL + path, Pick: "XYZ"}, {Url: "ftp" + strings.TrimPrefix(src.URL, "http") + path}, {Url: src.URL + path, Media: true}} {
 			if _, err := client.Probe(ctx, in); err != nil && status.Code(err) != codes.InvalidArgument {
 				t.Errorf("Probe: %v", err)
 			}
@@ -620,7 +621,7 @@ func TestProbeNotLogged(t *testing.T) {
 			}
 		}
 	}
-	if want := 4 * len(srvs); finished != want {
+	if want := 5 * len(srvs); finished != want {
 		t.Errorf("%d probe finished lines, want %d", finished, want)
 	}
 }
@@ -649,6 +650,8 @@ func TestProbeBusyNotTimed(t *testing.T) {
 func TestProbeSeries(t *testing.T) {
 	counterValue(t, "m2t_probe_total", probeSeries("none", "busy"))
 	counterValue(t, "m2t_probe_total", probeSeries("page", "candidates"))
+	counterValue(t, "m2t_probe_total", probeSeries("file", "norange"))
+	counterValue(t, "m2t_probe_total", probeSeries("file", "type"))
 }
 
 func TestProbeFromFlags(t *testing.T) {
