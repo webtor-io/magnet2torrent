@@ -13,6 +13,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	log "github.com/sirupsen/logrus"
+	"golang.org/x/time/rate"
 )
 
 // Probe fetches a page or a .torrent at an address a user pasted, so the
@@ -47,21 +50,51 @@ const (
 
 var errProbeAddress = errors.New("address refused: not a public address on port 80 or 443")
 
-// probeControl is the net.Dialer Control hook of the Probe client: it judges
-// every address a host resolves to, right before connect. No log and no
+const (
+	linkSourcesAllowPrivateFlag = "link-sources-allow-private"
+	linkSourcesAllowPrivateEnv  = "LINK_SOURCES_ALLOW_PRIVATE"
+	refusedPrivateSourceMsg     = "probe: refused a source on a private network (allow with --link-sources-allow-private or LINK_SOURCES_ALLOW_PRIVATE=true; loopback, link-local and the other local classes stay refused; logged at most once a minute)"
+)
+
+// newProbeControl makes the net.Dialer Control hook of the Probe client: it
+// judges every address a host resolves to, right before connect. Only ports
+// 80 and 443. With allowPrivate the private class (RFC 1918, fc00::/7)
+// passes; loopback, link-local and the rest stay refused. A private address
+// refused without the flag is logged through warn (nil: not logged), without
+// the address; the other local classes are never logged. No
 // m2t_local_network_refusals_total: those count trackers.
-func probeControl(_, address string, _ syscall.RawConn) error {
-	ap, err := netip.ParseAddrPort(address)
-	if err != nil || isLocalNetworkAddr(ap.Addr()) || ap.Port() != 80 && ap.Port() != 443 {
+func newProbeControl(allowPrivate bool, warn *rate.Limiter) func(network, address string, c syscall.RawConn) error {
+	return func(_, address string, _ syscall.RawConn) error {
+		ap, err := netip.ParseAddrPort(address)
+		if err != nil || ap.Port() != 80 && ap.Port() != 443 {
+			return errProbeAddress
+		}
+		ip := ap.Addr()
+		if !isLocalNetworkAddr(ip) {
+			return nil
+		}
+		// IsPrivate unmaps ::ffff:a.b.c.d itself; NAT64 and 6to4 are not private.
+		if !ip.IsPrivate() {
+			return errProbeAddress
+		}
+		if allowPrivate {
+			return nil
+		}
+		if warn != nil && warn.Allow() {
+			log.Warn(refusedPrivateSourceMsg)
+		}
 		return errProbeAddress
 	}
-	return nil
 }
 
+// probeControl: no private networks, no log; the probe command and the tests.
+var probeControl = newProbeControl(false, nil)
+
 type probeClient struct {
-	http *http.Client
-	ua   string
-	step time.Duration
+	http    *http.Client
+	control func(network, address string, c syscall.RawConn) error
+	ua      string
+	step    time.Duration
 	// check judges the address before each request, the first and every
 	// redirect target, before DNS: a non-empty class stops the chain.
 	check func(u *url.URL) string
@@ -81,8 +114,9 @@ func newProbeClient(control func(network, address string, c syscall.RawConn) err
 			},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		ua:   ua,
-		step: probeStepTimeout,
+		control: control,
+		ua:      ua,
+		step:    probeStepTimeout,
 	}
 }
 
