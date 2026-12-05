@@ -84,13 +84,22 @@ func mediaType(contentType string, head []byte, name string) (typ, ext string, o
 
 // sourceName is the name the source gives the file, the one both its type
 // and its name are read from: the filename of Content-Disposition (none when
-// that does not parse), else the last segment of urlPath. One segment of
-// UTF-8 without the characters links.Verify of the store refuses: control,
-// format (bidi overrides among them) and line or paragraph separators; no
-// spaces at the ends or dots in front. "" when nothing is left.
+// that does not parse), else the last segment of urlPath; the segment also
+// when only it has a media extension. Each is cleanName.
 func sourceName(contentDisposition, urlPath string) string {
 	_, params, _ := mime.ParseMediaType(contentDisposition)
-	name := cmp.Or(params["filename"], path.Base(urlPath))
+	name, seg := cleanName(params["filename"]), cleanName(path.Base(urlPath))
+	if mediaExts[extOf(name)] == "" && mediaExts[extOf(seg)] != "" {
+		return seg
+	}
+	return cmp.Or(name, seg)
+}
+
+// cleanName is name as one segment of UTF-8 without the characters
+// links.Verify of the store refuses: control, format (bidi overrides among
+// them) and line or paragraph separators; no spaces at the ends or dots in
+// front. "" when nothing is left.
+func cleanName(name string) string {
 	name = strings.ToValidUTF8(name, "\uFFFD")
 	name = name[strings.LastIndexAny(name, `/\`)+1:]
 	name = strings.Map(func(r rune) rune {

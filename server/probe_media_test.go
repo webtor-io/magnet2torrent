@@ -166,6 +166,11 @@ func TestMediaName(t *testing.T) {
 		{`attachment; filename="..\\b.mp4"`, "/get", "mp4", "b.mp4"},
 		// Two filenames do not parse: the name comes from the address.
 		{`attachment; filename="a.mp4"; filename="b.mp4"`, "/c.mp4", "mp4", "c.mp4"},
+		// A filename without a media extension gives way to an address
+		// with one, not to an address without.
+		{`attachment; filename="download"`, "/movie.mkv", "mkv", "movie.mkv"},
+		{`attachment; filename="download"`, "/get", "mp4", "download.mp4"},
+		{`attachment; filename="notes.txt"`, "/a/b.mp3", "mp3", "b.mp3"},
 		{"", "/", "mp3", "file.mp3"},
 		{"", "/..", "mp4", "file.mp4"},
 		{"", "/a\nb.mp4", "mp4", "ab.mp4"},
