@@ -122,7 +122,7 @@ func sniffType(head []byte, ext string) string {
 		return "video/mp4"
 	case strings.HasPrefix(s, "fLaC"):
 		return "audio/flac"
-	case len(s) > 188 && s[0] == 0x47 && s[188] == 0x47: // two MPEG-TS packets
+	case len(s) > 376 && s[0] == 0x47 && s[188] == 0x47 && s[376] == 0x47: // three MPEG-TS packets; a GIF starts with 0x47
 		return "video/mp2t"
 	case strings.HasPrefix(s, "\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C"): // ASF
 		if ext == "wma" {

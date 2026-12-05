@@ -51,6 +51,14 @@ func tsHead() string {
 	return string(b)
 }
 
+// gifTS is 512 bytes of a GIF with 0x47 at 188, the second TS packet.
+func gifTS() string {
+	b := make([]byte, 512)
+	copy(b, "GIF89a")
+	b[188] = 0x47
+	return string(b)
+}
+
 // pattern is n bytes i % 251: the data of the fp vectors.
 func pattern(n int) []byte {
 	b := make([]byte, n)
@@ -184,6 +192,9 @@ func TestMediaType(t *testing.T) {
 		{octet, "fLaC\x00\x00\x00\x22", "x.mp3", "audio/flac", "flac"},
 		{octet, tsHead(), "x", "video/mp2t", "ts"},
 		{octet, tsHead()[:188], "x.ts", "", ""}, // one packet tells nothing
+		{octet, tsHead()[:376], "x.ts", "", ""}, // nor do two
+		// A GIF starts with 0x47 too: a 0x47 at 188 alone makes no TS.
+		{octet, gifTS(), "x", "", ""},
 		// ISO BMFF: qt and the audio and m4v brands decide, else the name
 		// within the family, else mp4.
 		{octet, mp4sig, "download", "video/mp4", "mp4"},
