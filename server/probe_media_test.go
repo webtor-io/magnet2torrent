@@ -196,6 +196,9 @@ func TestMediaType(t *testing.T) {
 		{octet, ftyp("M4A "), "x", "audio/mp4", "m4a"},
 		{octet, ftyp("M4V "), "x.mp4", "video/x-m4v", "m4v"},
 		{octet, ftyp("3gp5"), "x", "video/mp4", "mp4"},
+		// The image brands of ISO BMFF are no media.
+		{octet, ftyp("avif"), "x", "", ""},
+		{octet, ftyp("heic"), "x.mp4", "", ""},
 		// ASF: wma by the name; a video ASF has no type here.
 		{octet, asfHead, "a.wma", "audio/x-ms-wma", "wma"},
 		{octet, asfHead, "a.wmv", "", ""},

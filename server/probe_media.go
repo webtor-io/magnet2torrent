@@ -82,6 +82,11 @@ func mediaType(contentType string, head []byte, name string) (typ, ext string, o
 // isoTypes are the ISO BMFF types the extension of a name may pick.
 var isoTypes = map[string]bool{"video/mp4": true, "video/x-m4v": true, "audio/mp4": true, "video/quicktime": true}
 
+// imageBrands are the major brands of the image members of ISO BMFF: AVIF
+// and HEIF.
+var imageBrands = map[string]bool{"avif": true, "avis": true, "heic": true, "heix": true, "heim": true,
+	"heis": true, "hevc": true, "mif1": true, "msf1": true}
+
 // sniffType is the type the signature of head names. ext, the extension of
 // the file's name, picks a type only within the family the signature names,
 // and makes the weak signatures (an MPEG audio frame, ADTS) count at all.
@@ -102,6 +107,8 @@ func sniffType(head []byte, ext string) string {
 		return ""
 	case len(s) >= 12 && s[4:8] == "ftyp":
 		switch brand := s[8:12]; {
+		case imageBrands[brand]:
+			return "" // a still image or image sequence, no media
 		case brand == "qt  ":
 			return "video/quicktime"
 		case brand == "M4A " || brand == "M4B ":
