@@ -24,6 +24,9 @@ import (
 const (
 	mediaEdge    = 64 << 10
 	maxMediaName = 255
+	// The longest ETag and Last-Modified a descriptor keeps.
+	maxMediaETag  = 256
+	maxMediaMtime = 64
 )
 
 // mediaTypes are the media types Probe takes, canonical, and the extension
@@ -190,12 +193,13 @@ func (s *server) mediaRange(ctx context.Context, u *url.URL, start, end int64) (
 		return p, probeNoRange, res.Status
 	}
 	// A weak ETag validates nothing byte for byte; a header that is not UTF-8
-	// is no proto string.
+	// is no proto string; a long one or a Last-Modified that is no date would
+	// take the descriptor over the 8 KiB the store keeps.
 	p = mediaPart{body: res.Body, total: total, etag: res.Header.Get("ETag"), mtime: res.Header.Get("Last-Modified"), header: res.Header}
-	if strings.HasPrefix(p.etag, "W/") || !utf8.ValidString(p.etag) {
+	if strings.HasPrefix(p.etag, "W/") || !utf8.ValidString(p.etag) || len(p.etag) > maxMediaETag {
 		p.etag = ""
 	}
-	if !utf8.ValidString(p.mtime) {
+	if _, err := http.ParseTime(p.mtime); err != nil || len(p.mtime) > maxMediaMtime {
 		p.mtime = ""
 	}
 	return p, "", res.Status

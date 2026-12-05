@@ -21,6 +21,8 @@ const (
 	mp4sig = "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
 	ebml   = "\x1A\x45\xDF\xA3\x01\x00\x00\x00"
 	lm     = "Tue, 03 Nov 2026 10:00:00 GMT"
+	// lmLong is a date http.ParseTime takes, of 70 bytes.
+	lmLong = "Tue, 03 Nov 2026 10:00:00.0000000000000000000000000000000000000000 GMT"
 )
 
 // pattern is n bytes i % 251: the data of the fp vectors.
@@ -54,6 +56,15 @@ func mediaHandler(data []byte, h http.Header) http.HandlerFunc {
 			w.Header()[k] = v
 		}
 		http.ServeContent(w, r, "", mod, bytes.NewReader(data))
+	}
+}
+
+// rawHandler serves data through http.ServeContent under h as it is, without
+// a modtime.
+func rawHandler(data []byte, h http.Header) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		maps.Copy(w.Header(), h)
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 	}
 }
 
@@ -278,6 +289,22 @@ func TestProbeMedia(t *testing.T) {
 		{"etag not utf-8", mediaHandler(big, hdr("Content-Type", "video/mp4", "ETag", "\"\xff\"", "Last-Modified", lm)), "/b.mp4", false, media(func(m *pb.ProbeMedia) bool {
 			return m.Etag == "" && m.Mtime == lm
 		}), probeMedia, three},
+		// The store refuses a descriptor over 8 KiB: a validator that long, or
+		// a Last-Modified that is no date, is none.
+		{"etag over 256 bytes", mediaHandler(big, hdr("Content-Type", "video/mp4", "ETag", `"`+strings.Repeat("e", 8<<10)+`"`, "Last-Modified", lm)), "/b.mp4", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Etag == "" && m.Mtime == lm
+		}), probeMedia, three},
+		{"etag of 256 bytes", mediaHandler(big, hdr("Content-Type", "video/mp4", "ETag", `"`+strings.Repeat("e", 254)+`"`)), "/b.mp4", false, media(func(m *pb.ProbeMedia) bool {
+			return len(m.Etag) == 256
+		}), probeMedia, three},
+		{"last-modified no date", rawHandler(big, hdr("Content-Type", "video/mp4", "ETag", `"g"`, "Last-Modified", "yesterday")), "/b.mp4", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Etag == `"g"` && m.Mtime == ""
+		}), probeMedia, three},
+		// http.ParseTime takes any number of digits of a second.
+		{"last-modified over 64 bytes", rawHandler(big, hdr("Content-Type", "video/mp4", "ETag", `"g"`, "Last-Modified", lmLong)), "/b.mp4", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Etag == `"g"` && m.Mtime == ""
+		}), probeMedia, three},
+		{"last-modified only, no date", rawHandler(big, hdr("Content-Type", "video/mp4", "Last-Modified", "yesterday")), "/b.mp4", false, refusal(probeNoRange, 0), probeNoRange, two},
 		{"octet-stream", mediaHandler(append([]byte(mp4sig), pattern(200000-len(mp4sig))...), hdr("Content-Type", "application/octet-stream", "ETag", `"o"`)), "/download?id=1", false, media(func(m *pb.ProbeMedia) bool {
 			return m.Type == "video/mp4" && m.Name == "download.mp4"
 		}), probeMedia, three},
