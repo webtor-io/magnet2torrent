@@ -23,7 +23,33 @@ const (
 	lm     = "Tue, 03 Nov 2026 10:00:00 GMT"
 	// lmLong is a date http.ParseTime takes, of 70 bytes.
 	lmLong = "Tue, 03 Nov 2026 10:00:00.0000000000000000000000000000000000000000 GMT"
+	// asfHead is the ASF header object's GUID; mp3Head, an MPEG-1 Layer III
+	// frame header (128 kbit/s, 44.1 kHz); adtsHead, an ADTS header.
+	asfHead  = "\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C\x00\x10\x00\x00"
+	mp3Head  = "\xFF\xFB\x90\x64\x00\x00\x00\x00"
+	adtsHead = "\xFF\xF1\x50\x80\x02\x1F\xFC\x00"
 )
+
+// ebmlHead is an EBML header of docType as a Matroska muxer writes it.
+func ebmlHead(docType string) string {
+	body := "\x42\x86\x81\x01\x42\xF7\x81\x01\x42\xF2\x81\x04\x42\xF3\x81\x08" +
+		"\x42\x82" + string([]byte{0x80 | byte(len(docType))}) + docType + "\x42\x87\x81\x04\x42\x85\x81\x02"
+	return "\x1A\x45\xDF\xA3" + string([]byte{0x80 | byte(len(body))}) + body
+}
+
+// ftyp is the ftyp box of an ISO BMFF file of brand.
+func ftyp(brand string) string {
+	return "\x00\x00\x00\x18ftyp" + brand + "\x00\x00\x00\x00" + brand + "isom"
+}
+
+// tsHead is three MPEG-TS packets of padding.
+func tsHead() string {
+	b := make([]byte, 3*188)
+	for i := 0; i < len(b); i += 188 {
+		copy(b[i:], "\x47\x1F\xFF\x10")
+	}
+	return string(b)
+}
 
 // pattern is n bytes i % 251: the data of the fp vectors.
 func pattern(n int) []byte {
@@ -124,6 +150,7 @@ func TestKeysVector(t *testing.T) {
 }
 
 func TestMediaType(t *testing.T) {
+	const octet = "application/octet-stream"
 	for _, c := range []struct {
 		contentType, head, name string
 		typ, ext                string
@@ -133,14 +160,63 @@ func TestMediaType(t *testing.T) {
 		{"video/x-matroska", "", "a.mp4", "video/x-matroska", "mkv"},
 		{"audio/x-flac", "", "a", "audio/flac", "flac"},
 		{"video/avi", "", "a", "video/x-msvideo", "avi"},
-		{"application/octet-stream", mp4sig, "download", "video/mp4", "mp4"},
-		{"application/octet-stream", ebml, "film.mkv", "video/x-matroska", "mkv"},
-		{"application/octet-stream", ebml, "FILM.MKV", "video/x-matroska", "mkv"},
-		{"application/octet-stream", ebml, "clip", "video/webm", "webm"},
+		{"audio/x-mpeg", "", "a", "audio/mpeg", "mp3"},
+		{"audio/mpeg3", "", "a", "audio/mpeg", "mp3"},
+		{"audio/vnd.dlna.adts", "", "a", "audio/aac", "aac"},
+		{"video/vnd.dlna.mpeg-tts", "", "a", "video/mp2t", "ts"},
+		// EBML: the DocType decides; the name only tells mka from mkv.
+		{octet, ebmlHead("matroska"), "clip", "video/x-matroska", "mkv"},
+		{octet, ebmlHead("matroska"), "a.webm", "video/x-matroska", "mkv"},
+		{octet, ebmlHead("matroska"), "a.mka", "audio/x-matroska", "mka"},
+		{octet, ebmlHead("webm"), "clip", "video/webm", "webm"},
+		{octet, ebmlHead("webm"), "a.mkv", "video/webm", "webm"},
+		{octet, ebmlHead("webm"), "a.mka", "video/webm", "webm"},
+		{octet, ebml, "film.mkv", "video/x-matroska", "mkv"},
+		{octet, ebml, "FILM.MKV", "video/x-matroska", "mkv"},
+		{octet, ebml, "clip", "video/x-matroska", "mkv"}, // no DocType: matroska
+		{octet, ebmlHead("x-other"), "a.mkv", "", ""},
+		// A header cut short reads no DocType and does not panic.
+		{octet, "\x1A\x45\xDF\xA3\x80\x42\x82", "a", "video/x-matroska", "mkv"},
+		{octet, "\x1A\x45\xDF\xA3\x80\x42\x82\x00", "a", "video/x-matroska", "mkv"},
+		{octet, "\x1A\x45\xDF\xA3\x80\x42\x82\x40", "a", "video/x-matroska", "mkv"},
+		{octet, "\x1A\x45\xDF\xA3\x80\x42\x82\x88web", "a", "video/x-matroska", "mkv"},
+		{octet, "fLaC\x00\x00\x00\x22", "x", "audio/flac", "flac"},
+		{octet, "fLaC\x00\x00\x00\x22", "x.mp3", "audio/flac", "flac"},
+		{octet, tsHead(), "x", "video/mp2t", "ts"},
+		{octet, tsHead()[:188], "x.ts", "", ""}, // one packet tells nothing
+		// ISO BMFF: qt and the audio and m4v brands decide, else the name
+		// within the family, else mp4.
+		{octet, mp4sig, "download", "video/mp4", "mp4"},
+		{octet, mp4sig, "a.mkv", "video/mp4", "mp4"},
+		{octet, mp4sig, "a.mov", "video/quicktime", "mov"},
+		{octet, mp4sig, "a.m4a", "audio/mp4", "m4a"},
+		{octet, mp4sig, "a.m4v", "video/x-m4v", "m4v"},
+		{octet, ftyp("qt  "), "x", "video/quicktime", "mov"},
+		{octet, ftyp("qt  "), "x.mp4", "video/quicktime", "mov"},
+		{octet, ftyp("M4A "), "x", "audio/mp4", "m4a"},
+		{octet, ftyp("M4V "), "x.mp4", "video/x-m4v", "m4v"},
+		{octet, ftyp("3gp5"), "x", "video/mp4", "mp4"},
+		// ASF: wma by the name; a video ASF has no type here.
+		{octet, asfHead, "a.wma", "audio/x-ms-wma", "wma"},
+		{octet, asfHead, "a.wmv", "", ""},
+		{octet, asfHead, "a", "", ""},
+		// A frame sync is weak: it counts only with its own extension.
+		{octet, mp3Head, "a.mp3", "audio/mpeg", "mp3"},
+		{octet, mp3Head, "a", "", ""},
+		{octet, mp3Head, "a.aac", "", ""},
+		{octet, adtsHead, "a.aac", "audio/aac", "aac"},
+		{octet, adtsHead, "a", "", ""},
+		{octet, adtsHead, "a.mp3", "", ""},
 		{"", "ID3\x03\x00", "song", "audio/mpeg", "mp3"},
+		{"", "ID3\x03\x00", "a.mp4", "audio/mpeg", "mp3"},
+		{"", "ID3\x03\x00", "a.aac", "audio/aac", "aac"},
 		{"binary/octet-stream", "OggS\x00\x02", "x", "audio/ogg", "ogg"},
+		{"binary/octet-stream", "OggS\x00\x02", "x.opus", "audio/opus", "opus"},
+		{"binary/octet-stream", "OggS\x00\x02", "x.mkv", "audio/ogg", "ogg"},
+		{octet, "RIFF\x00\x00\x00\x00WAVEfmt ", "x.avi", "audio/wav", "wav"},
 		// The signature is not media: the name's extension alone does not make it.
-		{"application/octet-stream", "PK\x03\x04", "a.mp4", "", ""},
+		{octet, "PK\x03\x04", "a.mp4", "", ""},
+		{octet, "", "a.mp4", "", ""},
 		{"application/zip", "PK\x03\x04", "a.zip", "", ""},
 		{"video/ogg", "", "a.ogv", "", ""}, // not in the table
 		{"image/png", "", "a.png", "", ""},
@@ -248,6 +324,7 @@ func fmtInt(p *int64) any {
 func TestProbeMedia(t *testing.T) {
 	big := pattern(200000)
 	mkv := append([]byte(ebml), pattern(200000-len(ebml))...)
+	mkvDoc := append([]byte(ebmlHead("matroska")), pattern(200000-len(ebmlHead("matroska")))...)
 	octet := func(filename string) http.Header {
 		return hdr("Content-Type", "application/octet-stream", "ETag", `"k"`, "Content-Disposition", `attachment; filename="`+filename+`"`)
 	}
@@ -321,6 +398,18 @@ func TestProbeMedia(t *testing.T) {
 		{"disposition over address", mediaHandler(mkv, octet("film.mkv")), "/a.mp4", false, media(func(m *pb.ProbeMedia) bool {
 			return m.Type == "video/x-matroska" && m.Name == "film.mkv"
 		}), probeMedia, three},
+		// The DocType tells Matroska from WebM where no name does.
+		{"matroska, no name", mediaHandler(mkvDoc, hdr("Content-Type", "application/octet-stream", "ETag", `"m"`)), "/dl?id=5", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Type == "video/x-matroska" && m.Name == "dl.mkv"
+		}), probeMedia, three},
+		{"address over disposition", mediaHandler(mkvDoc, octet("download")), "/movie.mkv", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Type == "video/x-matroska" && m.Name == "movie.mkv"
+		}), probeMedia, three},
+		// The name picks within the family the signature names, and follows the type.
+		{"mp4 named mkv", mediaHandler(append([]byte(mp4sig), pattern(200000-len(mp4sig))...), octet("a.mkv")), "/get", false, media(func(m *pb.ProbeMedia) bool {
+			return m.Type == "video/mp4" && m.Name == "a.mp4"
+		}), probeMedia, three},
+		{"mp3 frame, no extension", mediaHandler(append([]byte(mp3Head), big...), hdr("Content-Type", "application/octet-stream", "ETag", `"f"`)), "/dl", false, refusal(probeType, 200), probeType, []string{""}},
 		{"private", mediaHandler(big, hdr("Content-Type", "video/mp4", "ETag", `"5f3a"`, "Last-Modified", lm, "Cache-Control", "private, max-age=60")), "/files/b.mp4", false, media(func(m *pb.ProbeMedia) bool {
 			return m.Nostore && m.Maxage != nil && *m.Maxage == 60
 		}), probeMedia, three},

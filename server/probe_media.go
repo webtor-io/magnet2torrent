@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"math/bits"
 	"mime"
 	"net/http"
 	"net/url"
@@ -43,7 +45,8 @@ var mediaAliases = map[string]string{
 	"video/avi": "video/x-msvideo", "video/msvideo": "video/x-msvideo", "audio/mp3": "audio/mpeg",
 	"audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/vnd.wave": "audio/wav",
 	"application/ogg": "audio/ogg", "audio/x-flac": "audio/flac", "audio/x-m4a": "audio/mp4",
-	"audio/m4a": "audio/mp4", "audio/x-aac": "audio/aac",
+	"audio/m4a": "audio/mp4", "audio/x-aac": "audio/aac", "audio/x-mpeg": "audio/mpeg", "audio/mpeg3": "audio/mpeg",
+	"audio/vnd.dlna.adts": "audio/aac", "video/vnd.dlna.mpeg-tts": "video/mp2t",
 }
 
 // octetTypes say nothing of the content: the first 512 bytes decide.
@@ -63,23 +66,109 @@ var mediaExts = func() map[string]string {
 func extOf(name string) string { return strings.ToLower(strings.TrimPrefix(path.Ext(name), ".")) }
 
 // mediaType is the canonical type of a file and its extension: the declared
-// type, or else the signature of head. A signature tells a family, not the
-// container (EBML is webm and mkv alike), so a media extension of name
-// decides then.
+// type, or else the signature of head (sniffType).
 func mediaType(contentType string, head []byte, name string) (typ, ext string, ok bool) {
 	typ, _, _ = mime.ParseMediaType(contentType)
-	sniffed := octetTypes[typ]
-	if sniffed {
-		typ, _, _ = mime.ParseMediaType(http.DetectContentType(head))
+	if octetTypes[typ] {
+		typ = sniffType(head, extOf(name))
 	}
 	typ = cmp.Or(mediaAliases[typ], typ)
 	if ext, ok = mediaTypes[typ]; !ok {
 		return "", "", false
 	}
-	if t, named := mediaExts[extOf(name)]; sniffed && named {
-		return t, mediaTypes[t], true
-	}
 	return typ, ext, true
+}
+
+// isoTypes are the ISO BMFF types the extension of a name may pick.
+var isoTypes = map[string]bool{"video/mp4": true, "video/x-m4v": true, "audio/mp4": true, "video/quicktime": true}
+
+// sniffType is the type the signature of head names. ext, the extension of
+// the file's name, picks a type only within the family the signature names,
+// and makes the weak signatures (an MPEG audio frame, ADTS) count at all.
+// What is no media signature here is http.DetectContentType's.
+func sniffType(head []byte, ext string) string {
+	s := string(head)
+	switch {
+	case strings.HasPrefix(s, "\x1A\x45\xDF\xA3"): // EBML
+		switch ebmlDocType(head) {
+		case "webm":
+			return "video/webm"
+		case "matroska", "": // matroska is the DocType of old muxers that left it out
+			if ext == "mka" {
+				return "audio/x-matroska"
+			}
+			return "video/x-matroska"
+		}
+		return ""
+	case len(s) >= 12 && s[4:8] == "ftyp":
+		switch brand := s[8:12]; {
+		case brand == "qt  ":
+			return "video/quicktime"
+		case brand == "M4A " || brand == "M4B ":
+			return "audio/mp4"
+		case strings.HasPrefix(brand, "M4V"):
+			return "video/x-m4v"
+		}
+		if t := mediaExts[ext]; isoTypes[t] {
+			return t
+		}
+		return "video/mp4"
+	case strings.HasPrefix(s, "fLaC"):
+		return "audio/flac"
+	case len(s) > 188 && s[0] == 0x47 && s[188] == 0x47: // two MPEG-TS packets
+		return "video/mp2t"
+	case strings.HasPrefix(s, "\x30\x26\xB2\x75\x8E\x66\xCF\x11\xA6\xD9\x00\xAA\x00\x62\xCE\x6C"): // ASF
+		if ext == "wma" {
+			return "audio/x-ms-wma"
+		}
+		return "video/x-ms-asf" // not in mediaTypes: refused
+	case ext == "mp3" && mpegFrame(head):
+		return "audio/mpeg"
+	case ext == "aac" && adtsFrame(head):
+		return "audio/aac"
+	}
+	typ, _, _ := mime.ParseMediaType(http.DetectContentType(head))
+	typ = cmp.Or(mediaAliases[typ], typ)
+	// ID3 tags AAC as well; Ogg carries Opus.
+	if t := mediaExts[ext]; typ == "audio/mpeg" && t == "audio/aac" || typ == "audio/ogg" && t == "audio/opus" {
+		return t
+	}
+	return typ
+}
+
+// ebmlDocType is the DocType of the EBML header head starts with: element
+// 0x4282 in its first 64 bytes; "" when there is none.
+func ebmlDocType(head []byte) string {
+	i := bytes.Index(head[:min(len(head), 64)], []byte{0x42, 0x82})
+	if i < 0 || i+2 >= len(head) {
+		return ""
+	}
+	h := head[i+2:]
+	n := bits.LeadingZeros8(h[0]) + 1 // the length of the size, a vint
+	if n > 8 || n > len(h) {
+		return ""
+	}
+	size := uint64(h[0] & (0xFF >> n))
+	for _, b := range h[1:n] {
+		size = size<<8 | uint64(b)
+	}
+	if h = h[n:]; size > uint64(len(h)) {
+		return ""
+	}
+	return strings.TrimRight(string(h[:size]), "\x00")
+}
+
+// mpegFrame says head starts with an MPEG audio frame header: 11 bits of
+// sync, then a version, a layer, a bitrate and a sample rate that are not
+// reserved, the layer not 0 (ADTS).
+func mpegFrame(h []byte) bool {
+	return len(h) >= 4 && h[0] == 0xFF && h[1]&0xE0 == 0xE0 && h[1]&0x18 != 0x08 && h[1]&0x06 != 0 &&
+		h[2]&0xF0 != 0xF0 && h[2]&0x0C != 0x0C
+}
+
+// adtsFrame says head starts with an ADTS header: 12 bits of sync, layer 0.
+func adtsFrame(h []byte) bool {
+	return len(h) >= 7 && h[0] == 0xFF && h[1]&0xF6 == 0xF0
 }
 
 // sourceName is the name the source gives the file, the one both its type
@@ -216,9 +305,9 @@ func (s *server) mediaRange(ctx context.Context, u *url.URL, start, end int64) (
 
 // readMedia answers for the file first is the start of: its size,
 // validators, type, name and fp, read from two ranges at the address the
-// redirects of first led to. The name comes from first's Content-Disposition,
-// else from src, the address pasted; its extension tells the container a
-// signature leaves open.
+// redirects of first led to. The name comes from first's Content-Disposition
+// or from src, the address pasted (sourceName); its extension picks the
+// container within the family a signature names.
 func (s *server) readMedia(ctx context.Context, src *url.URL, first *probeResult) *pb.ProbeReply {
 	name := sourceName(first.Header.Get("Content-Disposition"), src.Path)
 	typ, ext, ok := mediaType(first.Header.Get("Content-Type"), first.Body, name)
