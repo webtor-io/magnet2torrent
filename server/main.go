@@ -331,6 +331,11 @@ func appFlags() []cli.Flag {
 			Usage:  "lets trackers and metainfo sources (xs=, as=) be contacted on local network addresses: loopback, private, link-local, CGNAT, multicast, unspecified, reserved and the rest the README lists (for a tracker on the local network); refused by default, as a torrent or a magnet picks the address",
 			EnvVar: allowLocalNetworksEnv,
 		},
+		cli.BoolFlag{
+			Name:   linkSourcesAllowPrivateFlag,
+			Usage:  "lets Probe fetch web addresses on private networks (RFC 1918, fc00::/7), on ports 80 and 443 only, for a file server next to the instance; loopback, link-local and the other local classes stay refused; trackers keep ALLOW_LOCAL_NETWORKS",
+			EnvVar: linkSourcesAllowPrivateEnv,
+		},
 		cli.IntFlag{
 			Name:   "probe-slots",
 			Usage:  "Probe calls a pod runs at once; one more is refused at once with RESOURCE_EXHAUSTED (probe_busy)",
@@ -356,6 +361,8 @@ func appFlags() []cli.Flag {
 func serverFromFlags(c *cli.Context) (*server, error) {
 	s := newServer(parseTrackers(c.String("default-trackers")))
 	s.allowLocalNetworks = c.Bool(allowLocalNetworksFlag)
+	// Before the hosts check below is bound to the client.
+	s.probe = newProbeClient(newProbeControl(c.Bool(linkSourcesAllowPrivateFlag), rate.NewLimiter(rate.Every(time.Minute), 1)), probeUA)
 	if c.Int("probe-slots") < 1 || c.Duration("probe-timeout") <= 0 {
 		return nil, errors.New("PROBE_SLOTS must be at least 1 and PROBE_TIMEOUT above 0")
 	}

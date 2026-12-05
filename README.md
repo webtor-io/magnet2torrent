@@ -25,6 +25,7 @@ GLOBAL OPTIONS:
    --port value, -P value    listening port (default: 50051) [$LISTEN_PORT]
    --default-trackers value  trackers announced for every magnet on top of its own (comma- or whitespace-separated) [$DEFAULT_TRACKERS]
    --allow-local-networks    lets trackers and metainfo sources (xs=, as=) be contacted on local network addresses: loopback, private, link-local, CGNAT, multicast, unspecified, reserved and the rest the README lists (for a tracker on the local network); refused by default, as a torrent or a magnet picks the address [$ALLOW_LOCAL_NETWORKS]
+   --link-sources-allow-private  lets Probe fetch web addresses on private networks (RFC 1918, fc00::/7), on ports 80 and 443 only, for a file server next to the instance; loopback, link-local and the other local classes stay refused; trackers keep ALLOW_LOCAL_NETWORKS [$LINK_SOURCES_ALLOW_PRIVATE]
    --probe-slots value       Probe calls a pod runs at once; one more is refused at once with RESOURCE_EXHAUSTED (probe_busy) (default: 32) [$PROBE_SLOTS]
    --probe-timeout value     deadline of a Probe call, past which it answers timeout; rest-api waits 50s, keep it below (default: 45s) [$PROBE_TIMEOUT]
    --probe-hosts-file value  file of "cloud <host>" and "platform <host>" lines: Probe answers that class for the host and its subdomains, before DNS (# starts a comment) [$PROBE_HOSTS_FILE]
@@ -83,12 +84,27 @@ is `m2t_local_network_refusals_total`. Peer connections are not covered.
 variable: its own client connects to public addresses on ports 80 and 443
 only, whatever `ALLOW_LOCAL_NETWORKS` says. A page on your own network is
 refused with class `local` (rest-api answers `link_local`); paste its magnet
-or upload its `.torrent` instead. `PROBE_SLOTS` (32) is how many calls a pod
+or upload its `.torrent` instead. `LINK_SOURCES_ALLOW_PRIVATE=true` opens
+`Probe` to private networks only (RFC 1918, `fc00::/7`), on 80 and 443;
+loopback, link-local and the other local classes stay refused whatever it
+says, and trackers stay behind `ALLOW_LOCAL_NETWORKS`. A private address
+refused without the flag leaves one log line naming the flag, at most once a
+minute. `PROBE_SLOTS` (32) is how many calls a pod
 runs at once, `PROBE_TIMEOUT` (45s) the deadline of one, and
 `PROBE_HOSTS_FILE` an optional list of `cloud <host>` and `platform <host>`
 lines refused before DNS. `server probe <address>...` prints what the Probe
 client sees for each address, a JSON line each with its host but not the
 rest of the address.
+
+A file (neither a page nor a `.torrent`) is refused with class `file`,
+unless the request sets `media` (rest-api sets it for a caller in
+`LINK_MEDIA_DOORS`). Then `Probe` reads the file's first and last 64 KiB
+with two `Range` requests (one when the file is 64 KiB or less) to the
+address the redirects led to. Both must answer `206` with the total length
+in `Content-Range` and the same strong `ETag` or `Last-Modified`, else the
+reply is `norange`; a file that is not video or audio of the table answers
+`type`. The type and the name's extension in the reply come from the table
+in `server/probe_media.go`.
 
 ## Private magnets and Verify
 

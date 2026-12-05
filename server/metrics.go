@@ -97,7 +97,7 @@ var (
 	// came of it is all a call leaves behind.
 	probeTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "m2t_probe_total",
-		Help: "Probe calls, by what the source gave (kind: page, torrent, file, none = no 2xx response with a body) and the outcome: torrent, magnet, candidates or media in the reply, a refusal class (none, listing, protected, refused, timeout, local, cloud, platform, file, signed), busy = all of the pod's slots were taken, canceled = the caller left, error = an unusable address or pick, or a fault.",
+		Help: "Probe calls, by what the source gave (kind: page, torrent, file, none = no 2xx response with a body) and the outcome: torrent, magnet, candidates or media in the reply, a refusal class (none, listing, protected, refused, timeout, local, cloud, platform, file, signed, norange = a media file read without ranges of a known total and a strong ETag or Last-Modified, type = a file asked as media that is not video or audio of the table), busy = all of the pod's slots were taken, canceled = the caller left, error = an unusable address or pick, or a fault.",
 	}, []string{"kind", "outcome"})
 
 	probeSeconds = prometheus.NewHistogram(prometheus.HistogramOpts{
@@ -129,13 +129,13 @@ func init() {
 	for _, c := range []string{classKey, classAccount, classUnregistered, classClient, classOther} {
 		verifyTotal.WithLabelValues(verifyRefused, c)
 	}
-	// 4 kinds x 17 outcomes: what the reply holds, the refusal classes, and
+	// 4 kinds x 19 outcomes: what the reply holds, the refusal classes, and
 	// the calls without a reply.
 	for _, k := range []string{probePage, probeTorrent, probeFile, probeNone} {
 		for _, o := range []string{
 			probeTorrent, probeMagnet, probeCandidates, probeMedia,
 			probeNone, probeListing, probeProtected, probeRefused, probeTimeout, probeLocal, probeCloud, probePlatform, probeFile, probeSigned,
-			probeBusy, outcomeCanceled, outcomeError,
+			probeNoRange, probeType, probeBusy, outcomeCanceled, outcomeError,
 		} {
 			probeTotal.WithLabelValues(k, o)
 		}

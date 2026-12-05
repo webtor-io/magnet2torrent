@@ -87,7 +87,7 @@ func (s *server) Probe(ctx context.Context, in *pb.ProbeRequest) (*pb.ProbeReply
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, s.probeTimeout)
 	defer cancel()
-	reply := s.readSource(probeCtx, u, pick, &run)
+	reply := s.readSource(probeCtx, u, pick, in.GetMedia(), &run)
 	if err := ctx.Err(); err != nil {
 		run.outcome = outcomeCanceled
 		return nil, status.FromContextError(err).Err()
@@ -97,8 +97,9 @@ func (s *server) Probe(ctx context.Context, in *pb.ProbeRequest) (*pb.ProbeReply
 }
 
 // readSource fetches u and answers with what came: a refusal of the address
-// or of the status, a torrent, what a page names, or a file.
-func (s *server) readSource(ctx context.Context, u *url.URL, pick string, run *probeRun) *pb.ProbeReply {
+// or of the status, a torrent, what a page names, or a file: refusal file,
+// or, when the caller takes media, the media file.
+func (s *server) readSource(ctx context.Context, u *url.URL, pick string, media bool, run *probeRun) *pb.ProbeReply {
 	res, class, _ := s.probe.get(ctx, u, nil, probeLimit)
 	if class != "" {
 		return probeRefusal(class, 0)
@@ -125,7 +126,10 @@ func (s *server) readSource(ctx context.Context, u *url.URL, pick string, run *p
 		return s.readPage(ctx, res, pick)
 	}
 	run.kind = probeFile
-	return probeRefusal(probeFile, res.Status)
+	if !media {
+		return probeRefusal(probeFile, res.Status)
+	}
+	return s.readMedia(ctx, u, res)
 }
 
 // readPage answers with the distributions a page names: its hashes, or else

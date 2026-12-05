@@ -14,6 +14,8 @@ service Magnet2Torrent {
   // only errors are RESOURCE_EXHAUSTED with ErrorInfo{domain: "magnet2torrent",
   // reason: "probe_busy"} past the pod's slots, CANCELLED, INVALID_ARGUMENT
   // (not an http(s) URL, a pick that is not 40 hex) and INTERNAL.
+  // A file is refusal "file", unless the request asks for media: then
+  // two 64 KiB ranges answer media, norange or type.
   rpc Probe (ProbeRequest) returns (ProbeReply) {}
 }
 
@@ -53,6 +55,7 @@ message VerifyReply {
 message ProbeRequest {
   string url = 1;
   string pick = 2; // 40 hex, lower case: the torrent of a page with several
+  bool media = 3;  // the caller takes media files (LINK_MEDIA_DOORS in rest-api)
 }
 
 message ProbeCandidate {
@@ -65,18 +68,20 @@ message ProbeCandidates {
   repeated ProbeCandidate items = 1;
 }
 
-// A media file (stage 2, task 2.3); not produced yet.
+// A media file (stage 2): what rest-api writes into the link's descriptor.
 message ProbeMedia {
-  int64 size = 1;
-  string etag = 2;
-  string mtime = 3; // Last-Modified as sent
-  string type = 4;
-  string name = 5;
-  string fp = 6;    // sha256 of size and both 64 KiB ends, 64 hex
+  int64 size = 1;            // the total of Content-Range
+  string etag = 2;           // a strong ETag as sent, quotes included; "" when weak or absent
+  string mtime = 3;          // Last-Modified as sent
+  string type = 4;           // the canonical type of the media table
+  string name = 5;           // one segment, at most 255 bytes, its extension by type
+  string fp = 6;             // sha256("wlfp1" | uint64 BE size | first 64 KiB | last 64 KiB), 64 hex
+  bool nostore = 7;          // Cache-Control: no-store or private
+  optional int64 maxage = 8; // s-maxage, else max-age, seconds; unset without either
 }
 
 message ProbeRefusal {
-  // none | listing | protected | refused | timeout | local | cloud | platform | file | signed
+  // none | listing | protected | refused | timeout | local | cloud | platform | file | signed | norange | type
   string class = 1;
   int32 status = 2; // the source's HTTP status, 0 if it gave none
 }
