@@ -166,9 +166,9 @@ func TestMediaName(t *testing.T) {
 		{"", "/ . .a.mp4 ", "mp4", "a.mp4"},
 		// Nor format characters, a bidi override among them, nor line or
 		// paragraph separators.
-		{"attachment; filename=\"a‮exe.mp4\"", "/get", "mp4", "aexe.mp4"},
-		{"", "/a b.mp4", "mp4", "ab.mp4"},
-		{"", "/a b.mp4", "mp4", "ab.mp4"},
+		{"attachment; filename=\"a\u202Eexe.mp4\"", "/get", "mp4", "aexe.mp4"},
+		{"", "/a\u2028b.mp4", "mp4", "ab.mp4"},
+		{"", "/a\u2029b.mp4", "mp4", "ab.mp4"},
 	} {
 		got := mediaName(sourceName(c.cd, c.urlPath), c.ext)
 		if got != c.want || strings.ContainsAny(got, "/\\") {
