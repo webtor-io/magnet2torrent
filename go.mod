@@ -2,7 +2,7 @@ module github.com/webtor-io/magnet2torrent
 
 go 1.27
 
-replace github.com/anacrolix/torrent => github.com/webtor-io/torrent v0.0.0-20261228230732-8a3f5885e14d
+replace github.com/anacrolix/torrent => github.com/webtor-io/torrent v0.0.0-20261229075653-73830326dcdc
 
 require (
 	github.com/anacrolix/dht/v2 v2.23.0
